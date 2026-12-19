@@ -1,0 +1,171 @@
+import { handleApiError, ok } from '@/lib/api/response';
+import { requireUser } from '@/lib/auth/middleware';
+import { convertMinorAmount } from '@/lib/currency';
+import { GroupMember } from '@/models/GroupMember';
+import { Group } from '@/models/Group';
+import { Expense } from '@/models/Expense';
+import { ExpenseSettlementAllocation } from '@/models/ExpenseSettlementAllocation';
+import { SettlementTransaction } from '@/models/SettlementTransaction';
+import { PersonalExpense } from '@/models/PersonalExpense';
+import { computeGroupNetBalances } from '@/services/balance.service';
+
+export async function GET(request: Request) {
+  try {
+    const { user } = await requireUser();
+    const userId = user._id.toString();
+    const url = new URL(request.url);
+    const range = url.searchParams.get('range') ?? 'this_month';
+
+    const now = new Date();
+    let startDate: Date | undefined;
+    let endDate: Date | undefined;
+
+    if (range === 'today') {
+      startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    } else if (range === 'this_week') {
+      const day = now.getDay();
+      startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - day);
+    } else if (range === 'this_month') {
+      startDate = new Date(now.getFullYear(), now.getMonth(), 1);
+    } else if (range === 'last_month') {
+      startDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      endDate = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+    } else if (range === 'this_year') {
+      startDate = new Date(now.getFullYear(), 0, 1);
+    } else if (range === 'custom') {
+      const from = url.searchParams.get('from');
+      const to = url.searchParams.get('to');
+      if (from) startDate = new Date(from);
+      if (to) endDate = new Date(to);
+    }
+
+    const memberships = await GroupMember.find({
+      userId: user._id,
+      status: 'active',
+    }).lean();
+    const groupIds = memberships.map((m) => m.groupId);
+
+    const groups = await Group.find({
+      _id: { $in: groupIds },
+      archived: false,
+    }).lean();
+
+    const dateFilter: Record<string, unknown> = {};
+    if (startDate || endDate) {
+      dateFilter.expenseDate = {
+        ...(startDate ? { $gte: startDate } : {}),
+        ...(endDate ? { $lte: endDate } : {}),
+      };
+    }
+
+    const [allGroupExpenses, allAllocations, pendingSettlementsCount, personalExpenses] =
+      await Promise.all([
+        Expense.find({
+          groupId: { $in: groups.map((g) => g._id) },
+          status: 'active',
+        }).lean(),
+        ExpenseSettlementAllocation.find({
+          groupId: { $in: groups.map((g) => g._id) },
+          status: 'confirmed',
+        }).lean(),
+        SettlementTransaction.countDocuments({
+          $or: [{ payerId: user._id }, { recipientId: user._id }],
+          status: 'pending',
+        }),
+        PersonalExpense.find({
+          userId: user._id,
+          type: 'expense',
+          ...dateFilter,
+        }).lean(),
+      ]);
+
+    const targetCurrency = user.preferredCurrency;
+    let totalYouOweMinor = 0;
+    let totalOwedToYouMinor = 0;
+    let totalGroupExpensesMinor = 0;
+    let partiallySettledCount = 0;
+
+    const groupSummaries = groups.map((g) => {
+      const gid = g._id.toString();
+      const gExpenses = allGroupExpenses.filter((e) => e.groupId.toString() === gid);
+      const gAllocations = allAllocations.filter((a) => a.groupId.toString() === gid);
+
+      const netMap = computeGroupNetBalances(gExpenses, gAllocations, g.defaultCurrency);
+      const userNetGroupMinor = netMap.get(userId) ?? 0;
+
+      const { convertedMinor: userNetPreferred } = convertMinorAmount(
+        userNetGroupMinor,
+        g.defaultCurrency,
+        targetCurrency
+      );
+
+      if (userNetPreferred < 0) totalYouOweMinor += -userNetPreferred;
+      else if (userNetPreferred > 0) totalOwedToYouMinor += userNetPreferred;
+
+      let groupSpendMinor = 0;
+      for (const exp of gExpenses) {
+        if (exp.settlementStatus === 'partially_paid') {
+          partiallySettledCount += 1;
+        }
+        const inRange =
+          (!startDate || new Date(exp.expenseDate) >= startDate) &&
+          (!endDate || new Date(exp.expenseDate) <= endDate);
+        if (inRange) {
+          const { convertedMinor } = convertMinorAmount(
+            exp.totalAmountMinor,
+            exp.currency,
+            g.defaultCurrency,
+            exp.exchangeRateUsed
+          );
+          groupSpendMinor += convertedMinor;
+
+          const { convertedMinor: prefSpend } = convertMinorAmount(
+            exp.totalAmountMinor,
+            exp.currency,
+            targetCurrency
+          );
+          totalGroupExpensesMinor += prefSpend;
+        }
+      }
+
+      const memberCount = memberships.filter((m) => m.groupId.toString() === gid).length || 1;
+
+      return {
+        id: gid,
+        name: g.name,
+        category: g.category,
+        defaultCurrency: g.defaultCurrency,
+        totalSpendingMinor: groupSpendMinor,
+        userBalanceMinor: userNetGroupMinor,
+        memberCount,
+      };
+    });
+
+    let personalSpendingMinor = 0;
+    for (const pe of personalExpenses) {
+      const { convertedMinor } = convertMinorAmount(
+        pe.amountMinor,
+        pe.currency,
+        targetCurrency
+      );
+      personalSpendingMinor += convertedMinor;
+    }
+
+    return ok({
+      currency: targetCurrency,
+      summary: {
+        totalYouOweMinor,
+        totalOwedToYouMinor,
+        netBalanceMinor: totalOwedToYouMinor - totalYouOweMinor,
+        totalGroupExpensesMinor,
+        personalSpendingMinor,
+        pendingSettlementsCount,
+        activeGroupsCount: groups.length,
+        partiallySettledExpensesCount: partiallySettledCount,
+      },
+      groups: groupSummaries,
+    });
+  } catch (err) {
+    return handleApiError(err);
+  }
+}

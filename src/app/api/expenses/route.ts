@@ -1,0 +1,85 @@
+import { connectDB } from '@/lib/db/connection';
+import { created, handleApiError, ok } from '@/lib/api/response';
+import { requireGroupMembership, requireUser } from '@/lib/auth/middleware';
+import { createExpenseSchema } from '@/lib/validation/schemas';
+import { Expense } from '@/models/Expense';
+import { GroupMember } from '@/models/GroupMember';
+import { createGroupExpense } from '@/services/expense.service';
+
+export async function GET(request: Request) {
+  try {
+    const { user } = await requireUser();
+    await connectDB();
+
+    const url = new URL(request.url);
+    const groupId = url.searchParams.get('groupId');
+    const category = url.searchParams.get('category');
+    const settlementStatus = url.searchParams.get('settlementStatus');
+    const search = url.searchParams.get('search');
+    const page = Math.max(Number(url.searchParams.get('page') ?? 1), 1);
+    const limit = Math.min(Number(url.searchParams.get('limit') ?? 20), 100);
+
+    const memberships = await GroupMember.find({
+      userId: user._id,
+      status: 'active',
+    }).lean();
+    const allowedGroupIds = memberships.map((m) => m.groupId.toString());
+
+    const filter: Record<string, unknown> = { status: 'active' };
+    if (groupId) {
+      await requireGroupMembership(groupId, user._id.toString());
+      filter.groupId = groupId;
+    } else {
+      filter.groupId = { $in: allowedGroupIds };
+    }
+
+    if (category) filter.categoryName = category;
+    if (settlementStatus) filter.settlementStatus = settlementStatus;
+    if (search) {
+      filter.$or = [
+        { title: { $regex: search, $options: 'i' } },
+        { description: { $regex: search, $options: 'i' } },
+        { tags: { $regex: search, $options: 'i' } },
+      ];
+    }
+
+    const [expenses, total] = await Promise.all([
+      Expense.find(filter)
+        .sort({ expenseDate: -1, createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .populate('groupId', 'name defaultCurrency')
+        .populate('createdBy', 'name username')
+        .populate('payerAllocations.userId', 'name username')
+        .populate('participantAllocations.userId', 'name username')
+        .lean(),
+      Expense.countDocuments(filter),
+    ]);
+
+    return ok({
+      expenses,
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    });
+  } catch (err) {
+    return handleApiError(err);
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const { user } = await requireUser();
+    const input = createExpenseSchema.parse(await request.json());
+
+    await requireGroupMembership(input.groupId, user._id.toString());
+
+    const expense = await createGroupExpense({
+      ...input,
+      actorId: user._id.toString(),
+      expenseDate: input.expenseDate ? new Date(input.expenseDate) : new Date(),
+    });
+
+    return created({ expense });
+  } catch (err) {
+    return handleApiError(err);
+  }
+}

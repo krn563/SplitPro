@@ -1,0 +1,1264 @@
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useParams, useRouter } from 'next/navigation';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  ArrowLeft,
+  Check,
+  Layers,
+  LogOut,
+  Plus,
+  Sparkles,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
+import { AppShell } from '@/components/layout/AppShell';
+import { Badge, Button, Card, Input, Modal, Select } from '@/components/ui/primitives';
+import { useApp } from '@/components/providers/AppProviders';
+import { apiFetch, formatCurrency, formatDate } from '@/lib/utils';
+import { toMinorUnits, toMajorUnits } from '@/lib/currency';
+import type { CurrencyCode, SplitType } from '@/types';
+
+interface MemberItem {
+  _id: string;
+  role: string;
+  userId: {
+    _id: string;
+    name: string;
+    username: string;
+    email: string;
+  };
+}
+
+interface ExpenseItem {
+  _id: string;
+  title: string;
+  totalAmountMinor: number;
+  currency: CurrencyCode;
+  categoryName: string;
+  expenseDate: string;
+  splitType: SplitType;
+  settlementStatus: string;
+  settledAmountMinor: number;
+  payerAllocations: Array<{ userId: { _id: string; name: string }; amountMinor: number }>;
+  participantAllocations: Array<{ userId: { _id: string; name: string }; amountMinor: number }>;
+}
+
+interface OutstandingDebt {
+  expenseId: string;
+  title: string;
+  expenseDate: string;
+  currency: CurrencyCode;
+  debtorId: string;
+  creditorId: string;
+  originalDebtMinor: number;
+  confirmedPaidMinor: number;
+  pendingPaidMinor: number;
+  remainingMinor: number;
+  availableToPayMinor: number;
+}
+
+interface DailySuggestion {
+  dateKey: string;
+  recipientId: string;
+  currency: CurrencyCode;
+  expenseCount: number;
+  totalAmountMinor: number;
+  expenseIds: string[];
+  expenseTitles: string[];
+}
+
+export default function GroupDetailPage() {
+  const { groupId } = useParams<{ groupId: string }>();
+  const router = useRouter();
+  const { user, toast } = useApp();
+  const qc = useQueryClient();
+
+  const [tab, setTab] = useState<'expenses' | 'settlements' | 'balances'>('expenses');
+  const [addExpenseOpen, setAddExpenseOpen] = useState(false);
+  const [addMemberOpen, setAddMemberOpen] = useState(false);
+  const [showMembersOpen, setShowMembersOpen] = useState(false);
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [partialModal, setPartialModal] = useState<OutstandingDebt | null>(null);
+  const [combinedOpen, setCombinedOpen] = useState(false);
+
+  // Add Member state
+  const [memberIdentifier, setMemberIdentifier] = useState('');
+
+  // Add Expense state
+  const [expTitle, setExpTitle] = useState('');
+  const [expAmountMajor, setExpAmountMajor] = useState('');
+  const [expCategory, setExpCategory] = useState('Food');
+  const [expSplitType, setExpSplitType] = useState<SplitType>('equal');
+  const [payerMode, setPayerMode] = useState<'single' | 'multiple'>('single');
+  const [expPayerId, setExpPayerId] = useState('');
+  const [multiPayers, setMultiPayers] = useState<Record<string, string>>({});
+  const [expParticipants, setExpParticipants] = useState<string[]>([]);
+  const [customValues, setCustomValues] = useState<Record<string, string>>({});
+
+  // Partial Payment state
+  const [partialAmountMajor, setPartialAmountMajor] = useState('');
+  const [partialMethod, setPartialMethod] = useState<'upi' | 'cash' | 'bank_transfer' | 'other'>('upi');
+  const [partialRef, setPartialRef] = useState('');
+
+  // Combined Settlement state
+  const [combinedRecipientId, setCombinedRecipientId] = useState('');
+  const [selectedExpenseIds, setSelectedExpenseIds] = useState<string[]>([]);
+  const [combinedAmountMajor, setCombinedAmountMajor] = useState('');
+  const [combinedMode, setCombinedMode] = useState<'chronological' | 'manual'>('chronological');
+
+  const { data: groupData, isLoading } = useQuery({
+    queryKey: ['group', groupId],
+    queryFn: () =>
+      apiFetch<{
+        group: { id: string; name: string; category: string; defaultCurrency: CurrencyCode; description?: string; myRole?: string };
+        members: MemberItem[];
+      }>(`/api/groups/${groupId}`),
+  });
+
+  const { data: membersDetailData } = useQuery({
+    queryKey: ['group-members-detail', groupId],
+    queryFn: () =>
+      apiFetch<{
+        members: Array<MemberItem & { joinedAt?: string }>;
+        pendingInvitations: Array<{
+          _id: string;
+          role: string;
+          invitedEmail?: string;
+          invitedUserId?: { name: string; username: string; email: string };
+        }>;
+      }>(`/api/groups/${groupId}/members`),
+    enabled: showMembersOpen,
+  });
+
+  const { data: expensesData } = useQuery({
+    queryKey: ['group-expenses', groupId],
+    queryFn: () =>
+      apiFetch<{ expenses: ExpenseItem[] }>(`/api/expenses?groupId=${groupId}&limit=50`),
+  });
+
+  const { data: balancesData } = useQuery({
+    queryKey: ['group-balances', groupId],
+    queryFn: () =>
+      apiFetch<{
+        currency: CurrencyCode;
+        memberBalances: Array<{ userId: string; name: string; username: string; netBalanceMinor: number }>;
+        simplifiedPlan: Array<{ fromUserId: string; toUserId: string; amountMinor: number; currency: CurrencyCode }>;
+      }>(`/api/groups/${groupId}/balances`),
+  });
+
+  const { data: outstandingData } = useQuery({
+    queryKey: ['group-outstanding', groupId],
+    queryFn: () =>
+      apiFetch<{
+        outstandingDebts: OutstandingDebt[];
+        dailySuggestions: DailySuggestion[];
+      }>(`/api/groups/${groupId}/outstanding-expenses`),
+  });
+
+  const { data: settlementsData } = useQuery({
+    queryKey: ['group-settlements', groupId],
+    queryFn: () =>
+      apiFetch<{
+        settlements: Array<{
+          _id: string;
+          payerId: { _id: string; name: string };
+          recipientId: { _id: string; name: string };
+          totalAmountMinor: number;
+          currency: CurrencyCode;
+          transactionType: string;
+          status: string;
+          paymentMethod: string;
+          paymentDate: string;
+          allocations: Array<{
+            expenseId: { _id: string; title: string };
+            amountMinor: number;
+            allocationStatus: string;
+          }>;
+        }>;
+      }>(`/api/groups/${groupId}/settlements`),
+  });
+
+  const members = groupData?.members ?? [];
+  const currency = groupData?.group.defaultCurrency ?? 'INR';
+  const memberNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    members.forEach((m) => map.set(m.userId._id, m.userId.name));
+    return map;
+  }, [members]);
+
+  const invalidateAll = () => {
+    qc.invalidateQueries({ queryKey: ['group-expenses', groupId] });
+    qc.invalidateQueries({ queryKey: ['group-balances', groupId] });
+    qc.invalidateQueries({ queryKey: ['group-outstanding', groupId] });
+    qc.invalidateQueries({ queryKey: ['group-settlements', groupId] });
+    qc.invalidateQueries({ queryKey: ['financial-summary'] });
+  };
+
+  const addMember = useMutation({
+    mutationFn: () =>
+      apiFetch(`/api/groups/${groupId}/members`, {
+        method: 'POST',
+        body: JSON.stringify({ identifier: memberIdentifier }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['group', groupId] });
+      qc.invalidateQueries({ queryKey: ['group-members-detail', groupId] });
+      setAddMemberOpen(false);
+      setMemberIdentifier('');
+      toast('Invitation sent! They will join once they confirm.', 'success');
+    },
+    onError: (err: Error) => toast(err.message, 'error'),
+  });
+
+  const leaveGroup = useMutation({
+    mutationFn: () =>
+      apiFetch(`/api/groups/${groupId}/members/${user?.id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['groups'] });
+      qc.invalidateQueries({ queryKey: ['financial-summary'] });
+      toast('You have left the group', 'info');
+      router.push('/groups');
+    },
+    onError: (err: Error) => toast(err.message, 'error'),
+  });
+
+  const removeMember = useMutation({
+    mutationFn: (memberId: string) =>
+      apiFetch(`/api/groups/${groupId}/members/${memberId}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['group', groupId] });
+      qc.invalidateQueries({ queryKey: ['group-members-detail', groupId] });
+      toast('Member removed', 'info');
+    },
+    onError: (err: Error) => toast(err.message, 'error'),
+  });
+
+  const createExpense = useMutation({
+    mutationFn: () => {
+      const totalAmountMinor = toMinorUnits(Number(expAmountMajor), currency);
+      const participants =
+        expParticipants.length > 0 ? expParticipants : members.map((m) => m.userId._id);
+
+      let payerAllocations: Array<{ userId: string; amountMinor: number }>;
+      if (payerMode === 'single') {
+        const payerId = expPayerId || user?.id || members[0]?.userId._id;
+        payerAllocations = [{ userId: payerId, amountMinor: totalAmountMinor }];
+      } else {
+        payerAllocations = Object.entries(multiPayers)
+          .map(([userId, val]) => ({
+            userId,
+            amountMinor: toMinorUnits(Number(val || 0), currency),
+          }))
+          .filter((p) => p.amountMinor > 0);
+        if (payerAllocations.length === 0) {
+          throw new Error('Enter an amount for at least one payer');
+        }
+        const paidSum = payerAllocations.reduce((s, p) => s + p.amountMinor, 0);
+        if (paidSum !== totalAmountMinor) {
+          throw new Error(
+            `Total paid (${formatCurrency(paidSum, currency)}) must equal expense total (${formatCurrency(totalAmountMinor, currency)})`
+          );
+        }
+      }
+
+      const payload: Record<string, unknown> = {
+        groupId,
+        title: expTitle,
+        totalAmountMinor,
+        currency,
+        categoryName: expCategory,
+        splitType: expSplitType,
+        payerAllocations,
+        participantIds: participants,
+      };
+
+      if (expSplitType === 'unequal' || expSplitType === 'exact') {
+        const map: Record<string, number> = {};
+        participants.forEach((uid) => {
+          map[uid] = toMinorUnits(Number(customValues[uid] || 0), currency);
+        });
+        payload.unequalAmountsMinor = map;
+      } else if (expSplitType === 'percentage') {
+        const map: Record<string, number> = {};
+        participants.forEach((uid) => {
+          map[uid] = Number(customValues[uid] || 0);
+        });
+        payload.percentages = map;
+      } else if (expSplitType === 'shares') {
+        const map: Record<string, number> = {};
+        participants.forEach((uid) => {
+          map[uid] = Number(customValues[uid] || 1);
+        });
+        payload.shares = map;
+      }
+
+      return apiFetch('/api/expenses', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+    onSuccess: () => {
+      invalidateAll();
+      setAddExpenseOpen(false);
+      setExpTitle('');
+      setExpAmountMajor('');
+      setMultiPayers({});
+      setPayerMode('single');
+      setCustomValues({});
+      toast('Expense added!', 'success');
+    },
+    onError: (err: Error) => toast(err.message, 'error'),
+  });
+
+  const recordPartialPayment = useMutation({
+    mutationFn: () => {
+      if (!partialModal) throw new Error('No expense selected');
+      const amountMinor = toMinorUnits(Number(partialAmountMajor), partialModal.currency);
+      return apiFetch(`/api/expenses/${partialModal.expenseId}/partial-payment`, {
+        method: 'POST',
+        body: JSON.stringify({
+          recipientId: partialModal.creditorId,
+          amountMinor,
+          paymentMethod: partialMethod,
+          paymentReference: partialRef || undefined,
+        }),
+      });
+    },
+    onSuccess: () => {
+      invalidateAll();
+      setPartialModal(null);
+      setPartialAmountMajor('');
+      setPartialRef('');
+      toast('Payment recorded (awaiting recipient confirmation)', 'success');
+    },
+    onError: (err: Error) => toast(err.message, 'error'),
+  });
+
+  const recordCombined = useMutation({
+    mutationFn: () => {
+      const totalAmountMinor = toMinorUnits(Number(combinedAmountMajor), currency);
+      return apiFetch('/api/settlements/combined', {
+        method: 'POST',
+        body: JSON.stringify({
+          groupId,
+          recipientId: combinedRecipientId,
+          totalAmountMinor,
+          expenseIds: selectedExpenseIds,
+          allocationMode: combinedMode,
+          paymentMethod: partialMethod,
+          paymentReference: partialRef || undefined,
+        }),
+      });
+    },
+    onSuccess: () => {
+      invalidateAll();
+      setCombinedOpen(false);
+      setSelectedExpenseIds([]);
+      setCombinedAmountMajor('');
+      toast('Combined settlement recorded!', 'success');
+    },
+    onError: (err: Error) => toast(err.message, 'error'),
+  });
+
+  const confirmSettlement = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch(`/api/settlements/${id}/confirm`, { method: 'POST' }),
+    onSuccess: () => {
+      invalidateAll();
+      toast('Payment confirmed and balances updated!', 'success');
+    },
+    onError: (err: Error) => toast(err.message, 'error'),
+  });
+
+  const cancelSettlement = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch(`/api/settlements/${id}/cancel`, { method: 'POST' }),
+    onSuccess: () => {
+      invalidateAll();
+      toast('Pending settlement cancelled', 'info');
+    },
+    onError: (err: Error) => toast(err.message, 'error'),
+  });
+
+  if (isLoading) {
+    return (
+      <AppShell>
+        <div className="p-8 text-center text-slate-500">Loading group...</div>
+      </AppShell>
+    );
+  }
+
+  const myDebts = (outstandingData?.outstandingDebts ?? []).filter(
+    (d) => d.availableToPayMinor > 0
+  );
+
+  return (
+    <AppShell>
+      <div className="space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <Link
+              href="/groups"
+              className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-indigo-600 mb-2"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> Back to Groups
+            </Link>
+            <h1 className="text-2xl font-bold">{groupData?.group.name}</h1>
+            <p className="text-sm text-slate-500 capitalize">
+              {groupData?.group.category} &bull; {members.length} members &bull; {currency}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => setShowMembersOpen(true)}>
+              <Users className="w-4 h-4" /> Show Members ({members.length})
+            </Button>
+            <Button variant="outline" onClick={() => setAddMemberOpen(true)}>
+              <UserPlus className="w-4 h-4" /> Invite Member
+            </Button>
+            {groupData?.group.myRole !== 'owner' && (
+              <Button variant="outline" onClick={() => setLeaveOpen(true)}>
+                <LogOut className="w-4 h-4 text-red-500" /> Leave Group
+              </Button>
+            )}
+            {myDebts.length > 0 && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  const firstCreditor = myDebts[0].creditorId;
+                  const matching = myDebts.filter((d) => d.creditorId === firstCreditor);
+                  setCombinedRecipientId(firstCreditor);
+                  setSelectedExpenseIds(matching.map((d) => d.expenseId));
+                  const sum = matching.reduce((s, d) => s + d.availableToPayMinor, 0);
+                  setCombinedAmountMajor(String(toMajorUnits(sum, currency)));
+                  setCombinedOpen(true);
+                }}
+              >
+                <Layers className="w-4 h-4" /> Combined Settle
+              </Button>
+            )}
+            <Button
+              onClick={() => {
+                setExpPayerId(user?.id ?? members[0]?.userId._id ?? '');
+                setExpParticipants(members.map((m) => m.userId._id));
+                setAddExpenseOpen(true);
+              }}
+            >
+              <Plus className="w-4 h-4" /> Add Expense
+            </Button>
+          </div>
+        </div>
+
+        {/* Smart Daily Consolidation Suggestions */}
+        {(outstandingData?.dailySuggestions ?? []).map((sug) => (
+          <Card
+            key={`${sug.dateKey}-${sug.recipientId}`}
+            className="p-4 border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-3">
+              <Sparkles className="w-5 h-5 text-indigo-600 shrink-0" />
+              <div className="text-sm">
+                <p className="font-semibold text-indigo-950 dark:text-indigo-100">
+                  Smart Daily Consolidation ({sug.dateKey})
+                </p>
+                <p className="text-indigo-800 dark:text-indigo-300">
+                  Settle {sug.expenseCount} expenses with{' '}
+                  <strong>{memberNameMap.get(sug.recipientId) ?? 'Member'}</strong> for{' '}
+                  <strong>{formatCurrency(sug.totalAmountMinor, sug.currency)}</strong> in one
+                  transaction.
+                </p>
+              </div>
+            </div>
+            <Button
+              size="sm"
+              onClick={() => {
+                setCombinedRecipientId(sug.recipientId);
+                setSelectedExpenseIds(sug.expenseIds);
+                setCombinedAmountMajor(String(toMajorUnits(sug.totalAmountMinor, sug.currency)));
+                setCombinedOpen(true);
+              }}
+            >
+              Review &amp; Settle
+            </Button>
+          </Card>
+        ))}
+
+        {/* Tabs */}
+        <div className="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+          {(
+            [
+              { id: 'expenses', label: `Expenses (${expensesData?.expenses.length ?? 0})` },
+              { id: 'balances', label: 'Balances & Plan' },
+              { id: 'settlements', label: `Settlements (${settlementsData?.settlements.length ?? 0})` },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              className={`px-4 py-2 rounded-xl text-sm font-medium transition cursor-pointer ${
+                tab === t.id
+                  ? 'bg-indigo-600 text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Expenses Tab */}
+        {tab === 'expenses' && (
+          <div className="space-y-3">
+            {(expensesData?.expenses ?? []).length === 0 ? (
+              <Card className="p-8 text-center text-sm text-slate-500">
+                No expenses yet. Click &ldquo;Add Expense&rdquo; to split your first bill.
+              </Card>
+            ) : (
+              expensesData?.expenses.map((exp) => {
+                const myDebt = myDebts.find((d) => d.expenseId === exp._id);
+                return (
+                  <Card key={exp._id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Link
+                          href={`/expenses/${exp._id}`}
+                          className="font-semibold text-base hover:text-indigo-600"
+                        >
+                          {exp.title}
+                        </Link>
+                        <Badge variant="neutral">{exp.categoryName}</Badge>
+                        <Badge
+                          variant={
+                            exp.settlementStatus === 'fully_paid'
+                              ? 'success'
+                              : exp.settlementStatus === 'partially_paid'
+                              ? 'warning'
+                              : exp.settlementStatus === 'pending_confirmation'
+                              ? 'indigo'
+                              : 'danger'
+                          }
+                        >
+                          {exp.settlementStatus.replace('_', ' ')}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1">
+                        {formatDate(exp.expenseDate)} &bull; Paid by{' '}
+                        {exp.payerAllocations.map((p) => p.userId?.name ?? 'Member').join(', ')} &bull;{' '}
+                        Split: {exp.splitType}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <div className="text-right">
+                        <p className="font-bold text-base">
+                          {formatCurrency(exp.totalAmountMinor, exp.currency)}
+                        </p>
+                        {myDebt && (
+                          <p className="text-xs text-red-600">
+                            You owe {formatCurrency(myDebt.availableToPayMinor, myDebt.currency)}
+                          </p>
+                        )}
+                      </div>
+                      {myDebt && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setPartialModal(myDebt);
+                            setPartialAmountMajor(
+                              String(toMajorUnits(myDebt.availableToPayMinor, myDebt.currency))
+                            );
+                          }}
+                        >
+                          Settle / Partial
+                        </Button>
+                      )}
+                    </div>
+                  </Card>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {/* Balances Tab */}
+        {tab === 'balances' && (
+          <div className="grid md:grid-cols-2 gap-6">
+            <Card className="p-5">
+              <h3 className="font-semibold mb-4">Member Net Balances</h3>
+              <div className="space-y-3">
+                {balancesData?.memberBalances.map((m) => (
+                  <div key={m.userId} className="flex items-center justify-between text-sm">
+                    <span>{m.name}</span>
+                    <span
+                      className={`font-semibold ${
+                        m.netBalanceMinor > 0
+                          ? 'text-emerald-600'
+                          : m.netBalanceMinor < 0
+                          ? 'text-red-600'
+                          : 'text-slate-500'
+                      }`}
+                    >
+                      {m.netBalanceMinor === 0
+                        ? 'Settled'
+                        : formatCurrency(m.netBalanceMinor, balancesData.currency, true)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </Card>
+
+            <Card className="p-5">
+              <h3 className="font-semibold mb-4">Simplified Settlement Plan</h3>
+              {(balancesData?.simplifiedPlan ?? []).length === 0 ? (
+                <p className="text-sm text-slate-500">All group balances are settled!</p>
+              ) : (
+                <div className="space-y-3">
+                  {balancesData?.simplifiedPlan.map((t, idx) => (
+                    <div
+                      key={idx}
+                      className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 flex items-center justify-between text-sm"
+                    >
+                      <span>
+                        <strong>{memberNameMap.get(t.fromUserId) ?? 'Member'}</strong> owes{' '}
+                        <strong>{memberNameMap.get(t.toUserId) ?? 'Member'}</strong>
+                      </span>
+                      <span className="font-bold text-indigo-600">
+                        {formatCurrency(t.amountMinor, t.currency)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          </div>
+        )}
+
+        {/* Settlements Tab */}
+        {tab === 'settlements' && (
+          <div className="space-y-3">
+            {(settlementsData?.settlements ?? []).length === 0 ? (
+              <Card className="p-8 text-center text-sm text-slate-500">
+                No settlement transactions recorded yet.
+              </Card>
+            ) : (
+              settlementsData?.settlements.map((tx) => {
+                const isRecipient = tx.recipientId?._id === user?.id;
+                const canCancel =
+                  tx.status === 'pending' &&
+                  (tx.payerId?._id === user?.id || tx.recipientId?._id === user?.id);
+                return (
+                  <Card key={tx._id} className="p-4 space-y-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-sm">
+                            {tx.payerId?.name} &rarr; {tx.recipientId?.name}
+                          </span>
+                          <Badge variant="indigo" className="capitalize">
+                            {tx.transactionType}
+                          </Badge>
+                          <Badge
+                            variant={
+                              tx.status === 'confirmed'
+                                ? 'success'
+                                : tx.status === 'cancelled'
+                                ? 'neutral'
+                                : 'warning'
+                            }
+                          >
+                            {tx.status}
+                          </Badge>
+                        </div>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          {formatDate(tx.paymentDate)} &bull; Method: {tx.paymentMethod.toUpperCase()}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-base">
+                          {formatCurrency(tx.totalAmountMinor, tx.currency)}
+                        </span>
+                        {tx.status === 'pending' && isRecipient && (
+                          <Button
+                            size="sm"
+                            variant="success"
+                            onClick={() => confirmSettlement.mutate(tx._id)}
+                          >
+                            <Check className="w-3.5 h-3.5" /> Confirm
+                          </Button>
+                        )}
+                        {canCancel && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => cancelSettlement.mutate(tx._id)}
+                          >
+                            <X className="w-3.5 h-3.5" /> Cancel
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+
+                    {tx.allocations?.length > 0 && (
+                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 flex flex-wrap gap-2">
+                        {tx.allocations.map((a, i) => (
+                          <span
+                            key={i}
+                            className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800"
+                          >
+                            {a.expenseId?.title ?? 'Expense'}:{' '}
+                            {formatCurrency(a.amountMinor, tx.currency)} ({a.allocationStatus})
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </Card>
+                );
+              })
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Add Member (Invitation) Modal */}
+      <Modal open={addMemberOpen} onClose={() => setAddMemberOpen(false)} title="Invite Member to Group">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            addMember.mutate();
+          }}
+          className="space-y-4"
+        >
+          <p className="text-xs text-slate-500">
+            The user will receive a group invitation and must confirm before being added.
+          </p>
+          <div>
+            <label className="block text-sm font-medium mb-1">User Email or Username</label>
+            <Input
+              required
+              value={memberIdentifier}
+              onChange={(e) => setMemberIdentifier(e.target.value)}
+              placeholder="friend@example.com or username"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setAddMemberOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={addMember.isPending}>
+              {addMember.isPending ? 'Sending...' : 'Send Invitation'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Show Members Modal */}
+      <Modal
+        open={showMembersOpen}
+        onClose={() => setShowMembersOpen(false)}
+        title={`Group Members (${members.length})`}
+        maxWidth="max-w-lg"
+      >
+        <div className="space-y-5">
+          <div className="space-y-2.5">
+            {(membersDetailData?.members ?? members).map((m) => {
+              const canRemove =
+                (groupData?.group.myRole === 'owner' || groupData?.group.myRole === 'admin') &&
+                m.role !== 'owner' &&
+                m.userId._id !== user?.id;
+              return (
+                <div
+                  key={m._id}
+                  className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 flex items-center justify-between gap-3"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-sm">{m.userId.name}</span>
+                      <Badge variant={m.role === 'owner' ? 'indigo' : 'neutral'} className="capitalize">
+                        {m.role}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-slate-500">
+                      @{m.userId.username} &bull; {m.userId.email}
+                    </p>
+                  </div>
+                  {canRemove && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => removeMember.mutate(m.userId._id)}
+                    >
+                      Remove
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {(membersDetailData?.pendingInvitations ?? []).length > 0 && (
+            <div className="pt-3 border-t border-slate-200 dark:border-slate-800">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+                Pending Invitations (Awaiting Confirmation)
+              </h4>
+              <div className="space-y-2">
+                {membersDetailData?.pendingInvitations.map((inv) => (
+                  <div
+                    key={inv._id}
+                    className="p-2.5 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/20 flex items-center justify-between text-xs"
+                  >
+                    <span>
+                      {inv.invitedUserId
+                        ? `${inv.invitedUserId.name} (@${inv.invitedUserId.username})`
+                        : inv.invitedEmail}
+                    </span>
+                    <Badge variant="warning">Pending</Badge>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      {/* Leave Group Confirmation Modal */}
+      <Modal open={leaveOpen} onClose={() => setLeaveOpen(false)} title="Leave Group">
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            Are you sure you want to leave <strong>{groupData?.group.name}</strong>? You will no
+            longer have access to this group&apos;s expenses.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setLeaveOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              disabled={leaveGroup.isPending}
+              onClick={() => leaveGroup.mutate()}
+            >
+              {leaveGroup.isPending ? 'Leaving...' : 'Confirm Leave'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Add Expense Modal */}
+      <Modal
+        open={addExpenseOpen}
+        onClose={() => setAddExpenseOpen(false)}
+        title="Add Shared Expense"
+        maxWidth="max-w-xl"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            createExpense.mutate();
+          }}
+          className="space-y-4"
+        >
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium mb-1">Title</label>
+              <Input
+                required
+                value={expTitle}
+                onChange={(e) => setExpTitle(e.target.value)}
+                placeholder="e.g., Dinner at Beach Shack"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-1">Amount ({currency})</label>
+              <Input
+                type="number"
+                step="0.01"
+                min="0.01"
+                required
+                value={expAmountMajor}
+                onChange={(e) => setExpAmountMajor(e.target.value)}
+                placeholder="1500.00"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium mb-1">Category</label>
+              <Select value={expCategory} onChange={(e) => setExpCategory(e.target.value)}>
+                <option value="Food">Food</option>
+                <option value="Groceries">Groceries</option>
+                <option value="Rent">Rent</option>
+                <option value="Utilities">Utilities</option>
+                <option value="Travel">Travel</option>
+                <option value="Transport">Transport</option>
+                <option value="Entertainment">Entertainment</option>
+                <option value="Accommodation">Accommodation</option>
+                <option value="Miscellaneous">Miscellaneous</option>
+              </Select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-1">Split Method</label>
+              <Select
+                value={expSplitType}
+                onChange={(e) => setExpSplitType(e.target.value as SplitType)}
+              >
+                <option value="equal">Equal</option>
+                <option value="unequal">Unequal</option>
+                <option value="percentage">Percentage (%)</option>
+                <option value="shares">Shares</option>
+              </Select>
+            </div>
+          </div>
+
+          {/* Paid By: Single or Multiple Payers */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="block text-sm font-medium">Paid By</label>
+              <div className="flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setPayerMode('single')}
+                  className={`px-2.5 py-1 rounded-md cursor-pointer ${
+                    payerMode === 'single'
+                      ? 'bg-indigo-600 text-white'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  Single Payer
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPayerMode('multiple')}
+                  className={`px-2.5 py-1 rounded-md cursor-pointer ${
+                    payerMode === 'multiple'
+                      ? 'bg-indigo-600 text-white'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  Multiple Payers
+                </button>
+              </div>
+            </div>
+
+            {payerMode === 'single' ? (
+              <Select value={expPayerId} onChange={(e) => setExpPayerId(e.target.value)}>
+                {members.map((m) => (
+                  <option key={m.userId._id} value={m.userId._id}>
+                    {m.userId.name}
+                  </option>
+                ))}
+              </Select>
+            ) : (
+              <div className="space-y-2 max-h-40 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-xl p-3">
+                {members.map((m) => {
+                  const val = multiPayers[m.userId._id] ?? '';
+                  const isChecked = val !== '';
+                  return (
+                    <div key={m.userId._id} className="flex items-center justify-between gap-3">
+                      <label className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setMultiPayers({ ...multiPayers, [m.userId._id]: '0' });
+                            } else {
+                              const next = { ...multiPayers };
+                              delete next[m.userId._id];
+                              setMultiPayers(next);
+                            }
+                          }}
+                        />
+                        {m.userId.name}
+                      </label>
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        className="w-28 h-8 text-xs"
+                        placeholder={`Amount (${currency})`}
+                        value={val}
+                        onChange={(e) =>
+                          setMultiPayers({ ...multiPayers, [m.userId._id]: e.target.value })
+                        }
+                      />
+                    </div>
+                  );
+                })}
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex justify-between text-xs">
+                  <span className="text-slate-500">Sum of Payers</span>
+                  <span className="font-semibold">
+                    {formatCurrency(
+                      Object.values(multiPayers).reduce(
+                        (s, v) => s + toMinorUnits(Number(v || 0), currency),
+                        0
+                      ),
+                      currency
+                    )}{' '}
+                    / {formatCurrency(toMinorUnits(Number(expAmountMajor || 0), currency), currency)}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium mb-1.5">Participants</label>
+            <div className="space-y-2 max-h-44 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-xl p-3">
+              {members.map((m) => {
+                const checked = expParticipants.includes(m.userId._id);
+                return (
+                  <div key={m.userId._id} className="flex items-center justify-between gap-3">
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setExpParticipants([...expParticipants, m.userId._id]);
+                          } else {
+                            setExpParticipants(expParticipants.filter((id) => id !== m.userId._id));
+                          }
+                        }}
+                      />
+                      {m.userId.name}
+                    </label>
+                    {checked && expSplitType !== 'equal' && (
+                      <Input
+                        type="number"
+                        step="0.01"
+                        className="w-28 h-8 text-xs"
+                        placeholder={
+                          expSplitType === 'percentage'
+                            ? '%'
+                            : expSplitType === 'shares'
+                            ? 'Shares'
+                            : currency
+                        }
+                        value={customValues[m.userId._id] ?? ''}
+                        onChange={(e) =>
+                          setCustomValues({ ...customValues, [m.userId._id]: e.target.value })
+                        }
+                      />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setAddExpenseOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={createExpense.isPending}>
+              {createExpense.isPending ? 'Saving...' : 'Save Expense'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Partial / Individual Expense Settlement Modal */}
+      <Modal
+        open={Boolean(partialModal)}
+        onClose={() => setPartialModal(null)}
+        title={`Settle: ${partialModal?.title ?? ''}`}
+      >
+        {partialModal && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              recordPartialPayment.mutate();
+            }}
+            className="space-y-4"
+          >
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-sm space-y-1">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Paying to</span>
+                <strong>{memberNameMap.get(partialModal.creditorId) ?? 'Recipient'}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Available Remaining Debt</span>
+                <strong className="text-red-600">
+                  {formatCurrency(partialModal.availableToPayMinor, partialModal.currency)}
+                </strong>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium mb-1">
+                Payment Amount ({partialModal.currency}) — Partial or Full
+              </label>
+              <Input
+                type="number"
+                step="0.01"
+                min="0.01"
+                max={toMajorUnits(partialModal.availableToPayMinor, partialModal.currency)}
+                required
+                value={partialAmountMajor}
+                onChange={(e) => setPartialAmountMajor(e.target.value)}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-sm font-medium mb-1">Method</label>
+                <Select
+                  value={partialMethod}
+                  onChange={(e) => setPartialMethod(e.target.value as typeof partialMethod)}
+                >
+                  <option value="upi">UPI</option>
+                  <option value="bank_transfer">Bank Transfer</option>
+                  <option value="cash">Cash</option>
+                  <option value="other">Other</option>
+                </Select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">Reference #</label>
+                <Input
+                  value={partialRef}
+                  onChange={(e) => setPartialRef(e.target.value)}
+                  placeholder="Optional UTR / Ref"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setPartialModal(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={recordPartialPayment.isPending}>
+                Record Payment
+              </Button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Combined Settlement Modal */}
+      <Modal
+        open={combinedOpen}
+        onClose={() => setCombinedOpen(false)}
+        title="Combined Settlement Transaction"
+        maxWidth="max-w-xl"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            recordCombined.mutate();
+          }}
+          className="space-y-4"
+        >
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium mb-1">Recipient</label>
+              <Select
+                value={combinedRecipientId}
+                onChange={(e) => {
+                  const rid = e.target.value;
+                  setCombinedRecipientId(rid);
+                  const matching = myDebts.filter((d) => d.creditorId === rid);
+                  setSelectedExpenseIds(matching.map((d) => d.expenseId));
+                  const sum = matching.reduce((s, d) => s + d.availableToPayMinor, 0);
+                  setCombinedAmountMajor(String(toMajorUnits(sum, currency)));
+                }}
+              >
+                {Array.from(new Set(myDebts.map((d) => d.creditorId))).map((cid) => (
+                  <option key={cid} value={cid}>
+                    {memberNameMap.get(cid) ?? cid}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-1">Allocation Order</label>
+              <Select
+                value={combinedMode}
+                onChange={(e) => setCombinedMode(e.target.value as 'chronological' | 'manual')}
+              >
+                <option value="chronological">Chronological (Oldest First)</option>
+                <option value="manual">Manual</option>
+              </Select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium mb-1.5">Select Expenses to Include</label>
+            <div className="space-y-2 max-h-44 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-xl p-3">
+              {myDebts
+                .filter((d) => d.creditorId === combinedRecipientId)
+                .map((d) => {
+                  const checked = selectedExpenseIds.includes(d.expenseId);
+                  return (
+                    <label
+                      key={d.expenseId}
+                      className="flex items-center justify-between text-sm cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const next = e.target.checked
+                              ? [...selectedExpenseIds, d.expenseId]
+                              : selectedExpenseIds.filter((id) => id !== d.expenseId);
+                            setSelectedExpenseIds(next);
+                          }}
+                        />
+                        {d.title}
+                      </span>
+                      <span className="font-medium">
+                        {formatCurrency(d.availableToPayMinor, d.currency)}
+                      </span>
+                    </label>
+                  );
+                })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium mb-1">Total Payment ({currency})</label>
+              <Input
+                type="number"
+                step="0.01"
+                min="0.01"
+                required
+                value={combinedAmountMajor}
+                onChange={(e) => setCombinedAmountMajor(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-1">Payment Method</label>
+              <Select
+                value={partialMethod}
+                onChange={(e) => setPartialMethod(e.target.value as typeof partialMethod)}
+              >
+                <option value="upi">UPI</option>
+                <option value="bank_transfer">Bank Transfer</option>
+                <option value="cash">Cash</option>
+                <option value="other">Other</option>
+              </Select>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setCombinedOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={recordCombined.isPending || selectedExpenseIds.length === 0}
+            >
+              Record Combined Settlement
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </AppShell>
+  );
+}
