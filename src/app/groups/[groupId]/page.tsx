@@ -1,13 +1,15 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Check,
+  Copy,
   Layers,
+  Link2,
   LogOut,
   Plus,
   Sparkles,
@@ -44,6 +46,7 @@ interface ExpenseItem {
   splitType: SplitType;
   settlementStatus: string;
   settledAmountMinor: number;
+  createdBy?: { _id: string; name: string };
   payerAllocations: Array<{ userId: { _id: string; name: string }; amountMinor: number }>;
   participantAllocations: Array<{ userId: { _id: string; name: string }; amountMinor: number }>;
 }
@@ -79,6 +82,13 @@ export default function GroupDetailPage() {
   const qc = useQueryClient();
 
   const [tab, setTab] = useState<'expenses' | 'settlements' | 'balances'>('expenses');
+
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get('tab');
+    if (t === 'settlements' || t === 'balances' || t === 'expenses') {
+      setTab(t);
+    }
+  }, []);
   const [addExpenseOpen, setAddExpenseOpen] = useState(false);
   const [addMemberOpen, setAddMemberOpen] = useState(false);
   const [showMembersOpen, setShowMembersOpen] = useState(false);
@@ -89,6 +99,7 @@ export default function GroupDetailPage() {
 
   // Add Member state
   const [memberIdentifier, setMemberIdentifier] = useState('');
+  const [shareInviteUrl, setShareInviteUrl] = useState('');
 
   // Add Expense state
   const [expTitle, setExpTitle] = useState('');
@@ -116,7 +127,7 @@ export default function GroupDetailPage() {
     queryKey: ['group', groupId],
     queryFn: () =>
       apiFetch<{
-        group: { id: string; name: string; category: string; defaultCurrency: CurrencyCode; description?: string; myRole?: string };
+        group: { id: string; name: string; category: string; defaultCurrency: CurrencyCode; description?: string; myRole?: string; isDirect?: boolean };
         members: MemberItem[];
       }>(`/api/groups/${groupId}`),
   });
@@ -212,6 +223,20 @@ export default function GroupDetailPage() {
       setAddMemberOpen(false);
       setMemberIdentifier('');
       toast('Invitation sent! They will join once they confirm.', 'success');
+    },
+    onError: (err: Error) => toast(err.message, 'error'),
+  });
+
+  const generateInviteLink = useMutation({
+    mutationFn: () =>
+      apiFetch<{ inviteToken: string }>(`/api/groups/${groupId}/invitations`, {
+        method: 'POST',
+        body: JSON.stringify({ role: 'member' }),
+      }),
+    onSuccess: (res) => {
+      const url = `${window.location.origin}/invite/${res.inviteToken}`;
+      setShareInviteUrl(url);
+      toast('Shareable invite link generated!', 'success');
     },
     onError: (err: Error) => toast(err.message, 'error'),
   });
@@ -415,24 +440,28 @@ export default function GroupDetailPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <Link
-              href="/groups"
+              href={groupData?.group.isDirect ? '/friends' : '/groups'}
               className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-indigo-600 mb-2"
             >
-              <ArrowLeft className="w-3.5 h-3.5" /> Back to Groups
+              <ArrowLeft className="w-3.5 h-3.5" />{' '}
+              {groupData?.group.isDirect ? 'Back to Friends' : 'Back to Groups'}
             </Link>
             <h1 className="text-2xl font-bold">{groupData?.group.name}</h1>
             <p className="text-sm text-slate-500 capitalize">
-              {groupData?.group.category} &bull; {members.length} members &bull; {currency}
+              {groupData?.group.isDirect ? '1-on-1 Friend Ledger' : groupData?.group.category}{' '}
+              &bull; {members.length} members &bull; {currency}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setShowMembersOpen(true)}>
               <Users className="w-4 h-4" /> Show Members ({members.length})
             </Button>
-            <Button variant="outline" onClick={() => setAddMemberOpen(true)}>
-              <UserPlus className="w-4 h-4" /> Invite Member
-            </Button>
-            {groupData?.group.myRole !== 'owner' && (
+            {!groupData?.group.isDirect && (
+              <Button variant="outline" onClick={() => setAddMemberOpen(true)}>
+                <UserPlus className="w-4 h-4" /> Invite Member
+              </Button>
+            )}
+            {!groupData?.group.isDirect && groupData?.group.myRole !== 'owner' && (
               <Button variant="outline" onClick={() => setLeaveOpen(true)}>
                 <LogOut className="w-4 h-4 text-red-500" /> Leave Group
               </Button>
@@ -589,14 +618,16 @@ export default function GroupDetailPage() {
                           Settle / Partial
                         </Button>
                       )}
-                      <button
-                        onClick={() => setDeleteExpenseTarget(exp)}
-                        className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition cursor-pointer"
-                        title="Delete expense"
-                        aria-label={`Delete ${exp.title}`}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {exp.createdBy?._id === user?.id && (
+                        <button
+                          onClick={() => setDeleteExpenseTarget(exp)}
+                          className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition cursor-pointer"
+                          title="Delete expense"
+                          aria-label={`Delete ${exp.title}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   </Card>
                 );
@@ -746,35 +777,81 @@ export default function GroupDetailPage() {
       </div>
 
       {/* Add Member (Invitation) Modal */}
-      <Modal open={addMemberOpen} onClose={() => setAddMemberOpen(false)} title="Invite Member to Group">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            addMember.mutate();
-          }}
-          className="space-y-4"
-        >
-          <p className="text-xs text-slate-500">
-            The user will receive a group invitation and must confirm before being added.
-          </p>
-          <div>
-            <label className="block text-sm font-medium mb-1">User Email or Username</label>
-            <Input
-              required
-              value={memberIdentifier}
-              onChange={(e) => setMemberIdentifier(e.target.value)}
-              placeholder="friend@example.com or username"
-            />
+      <Modal
+        open={addMemberOpen}
+        onClose={() => {
+          setAddMemberOpen(false);
+          setShareInviteUrl('');
+        }}
+        title="Invite Member to Group"
+      >
+        <div className="space-y-6">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              addMember.mutate();
+            }}
+            className="space-y-4"
+          >
+            <p className="text-xs text-slate-500">
+              Invite an existing SplitPro user by email or username (they must confirm before
+              joining).
+            </p>
+            <div>
+              <label className="block text-sm font-medium mb-1">User Email or Username</label>
+              <Input
+                required
+                value={memberIdentifier}
+                onChange={(e) => setMemberIdentifier(e.target.value)}
+                placeholder="friend@example.com or username"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="submit" disabled={addMember.isPending}>
+                {addMember.isPending ? 'Sending...' : 'Send Invitation'}
+              </Button>
+            </div>
+          </form>
+
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+            <div>
+              <h4 className="text-sm font-semibold flex items-center gap-1.5">
+                <Link2 className="w-4 h-4 text-indigo-600" /> Share Invite Link
+              </h4>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Share this URL with anyone—even if they don&apos;t have a SplitPro account yet.
+                After creating their profile, they&apos;ll automatically join this group.
+              </p>
+            </div>
+
+            {shareInviteUrl ? (
+              <div className="flex gap-2">
+                <Input readOnly value={shareInviteUrl} className="text-xs" />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    navigator.clipboard.writeText(shareInviteUrl);
+                    toast('Invite link copied!', 'success');
+                  }}
+                >
+                  <Copy className="w-4 h-4" /> Copy
+                </Button>
+              </div>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                disabled={generateInviteLink.isPending}
+                onClick={() => generateInviteLink.mutate()}
+              >
+                <Link2 className="w-4 h-4" />
+                {generateInviteLink.isPending ? 'Generating...' : 'Generate Shareable Invite URL'}
+              </Button>
+            )}
           </div>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setAddMemberOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={addMember.isPending}>
-              {addMember.isPending ? 'Sending...' : 'Send Invitation'}
-            </Button>
-          </div>
-        </form>
+        </div>
       </Modal>
 
       {/* Show Members Modal */}

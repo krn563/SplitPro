@@ -2,11 +2,12 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   LayoutDashboard,
   Users,
+  UserCheck,
   Receipt,
   ArrowLeftRight,
   Wallet,
@@ -30,6 +31,7 @@ import { apiFetch, cn } from '@/lib/utils';
 
 const NAV_ITEMS = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/friends', label: 'Friends', icon: UserCheck },
   { href: '/groups', label: 'Groups', icon: Users },
   { href: '/expenses', label: 'Expenses', icon: Receipt },
   { href: '/settlements', label: 'Settlements', icon: ArrowLeftRight },
@@ -40,8 +42,54 @@ const NAV_ITEMS = [
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
 
+interface NotificationItem {
+  _id: string;
+  type: string;
+  title: string;
+  message: string;
+  entityType?: string;
+  entityId?: string;
+  groupId?: string;
+  readAt?: string;
+  createdAt: string;
+}
+
+function getNotificationHref(n: NotificationItem): string {
+  switch (n.type) {
+    case 'group_invitation':
+      return '/groups';
+    case 'friend_request':
+      return '/friends';
+    case 'friend_accepted':
+      return n.groupId ? `/groups/${n.groupId}` : '/friends';
+    case 'expense_created':
+    case 'expense_edited':
+    case 'comment_mention':
+      if (n.entityType === 'expense' && n.entityId) return `/expenses/${n.entityId}`;
+      return n.groupId ? `/groups/${n.groupId}` : '/expenses';
+    case 'partial_payment':
+    case 'combined_settlement':
+    case 'payment_confirmed':
+    case 'payment_disputed':
+    case 'settlement_suggested':
+    case 'expense_settled':
+      return n.groupId ? `/groups/${n.groupId}?tab=settlements` : '/settlements';
+    case 'member_added':
+    case 'invitation_accepted':
+    case 'expense_deleted':
+      return n.groupId ? `/groups/${n.groupId}` : '/groups';
+    case 'budget_exceeded':
+      return '/budgets';
+    case 'recurring_reminder':
+      return '/recurring';
+    default:
+      return '/dashboard';
+  }
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { user, loadingUser, logout, theme, setTheme } = useApp();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -52,18 +100,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     queryKey: ['notifications'],
     queryFn: () =>
       apiFetch<{
-        notifications: Array<{
-          _id: string;
-          title: string;
-          message: string;
-          readAt?: string;
-          createdAt: string;
-        }>;
+        notifications: NotificationItem[];
         unreadCount: number;
       }>('/api/notifications'),
     enabled: Boolean(user),
     refetchInterval: 30_000,
   });
+
+  const markRead = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch(`/api/notifications/${id}/read`, { method: 'PATCH' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['notifications'] }),
+  });
+
+  const handleNotificationClick = (n: NotificationItem) => {
+    if (!n.readAt) {
+      markRead.mutate(n._id);
+    }
+    setNotifOpen(false);
+    router.push(getNotificationHref(n));
+  };
 
   const markAllRead = useMutation({
     mutationFn: () => apiFetch('/api/notifications/read-all', { method: 'POST' }),
@@ -278,10 +334,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <p className="text-xs text-slate-500 py-4 text-center">No notifications yet.</p>
                   ) : (
                     notifData?.notifications.slice(0, 10).map((n) => (
-                      <div
+                      <button
                         key={n._id}
+                        type="button"
+                        onClick={() => handleNotificationClick(n)}
                         className={cn(
-                          'p-2.5 rounded-xl text-xs border',
+                          'w-full text-left p-2.5 rounded-xl text-xs border transition hover:border-indigo-400 cursor-pointer',
                           n.readAt
                             ? 'border-transparent bg-slate-50 dark:bg-slate-800/40'
                             : 'border-indigo-200 dark:border-indigo-900 bg-indigo-50/50 dark:bg-indigo-950/30'
@@ -289,7 +347,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       >
                         <p className="font-semibold text-slate-900 dark:text-white">{n.title}</p>
                         <p className="text-slate-600 dark:text-slate-400 mt-0.5">{n.message}</p>
-                      </div>
+                      </button>
                     ))
                   )}
                 </div>

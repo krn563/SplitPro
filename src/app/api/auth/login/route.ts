@@ -16,6 +16,7 @@ import {
 import { loginSchema } from '@/lib/validation/schemas';
 import { User } from '@/models/User';
 import { Session } from '@/models/Session';
+import { acceptInviteTokenForUser } from '@/services/invitation.service';
 
 export async function POST(request: Request) {
   try {
@@ -66,6 +67,12 @@ export async function POST(request: Request) {
 
     await setSessionCookie(jwt, rememberMe);
 
+    const inviteToken =
+      typeof body?.inviteToken === 'string' ? body.inviteToken.trim() : '';
+    const joinedGroupId = inviteToken
+      ? await acceptInviteTokenForUser(inviteToken, user)
+      : null;
+
     return ok({
       user: {
         id: user._id.toString(),
@@ -76,6 +83,7 @@ export async function POST(request: Request) {
         role: user.role,
         preferences: user.preferences,
       },
+      joinedGroupId,
     });
   } catch (err) {
     return handleApiError(err);

@@ -53,9 +53,11 @@ export async function POST(
       return ok({ status: 'declined' });
     }
 
-    invitation.status = 'accepted';
-    invitation.invitedUserId = user._id;
-    await invitation.save();
+    if (invitation.invitedEmail || invitation.invitedUserId) {
+      invitation.status = 'accepted';
+      invitation.invitedUserId = user._id;
+      await invitation.save();
+    }
 
     await GroupMember.findOneAndUpdate(
       { groupId: invitation.groupId, userId: user._id },

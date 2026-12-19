@@ -18,7 +18,9 @@ export interface INotification extends Document {
     | 'expense_settled'
     | 'budget_exceeded'
     | 'recurring_reminder'
-    | 'comment_mention';
+    | 'comment_mention'
+    | 'friend_request'
+    | 'friend_accepted';
   title: string;
   message: string;
   entityType?: string;

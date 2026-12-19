@@ -24,6 +24,7 @@ export async function GET(request: Request) {
     const groupIds = memberships.map((m) => m.groupId);
     const groups = await Group.find({
       _id: { $in: groupIds },
+      isDirect: { $ne: true },
       ...(includeArchived ? {} : { archived: false }),
     })
       .sort({ updatedAt: -1 })

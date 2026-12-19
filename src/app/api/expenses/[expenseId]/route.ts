@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { badRequest, handleApiError, notFound, ok } from '@/lib/api/response';
+import { badRequest, forbidden, handleApiError, notFound, ok } from '@/lib/api/response';
 import { requireGroupMembership, requireUser } from '@/lib/auth/middleware';
 import { Expense } from '@/models/Expense';
 import { ExpenseSettlementAllocation } from '@/models/ExpenseSettlementAllocation';
@@ -222,6 +222,10 @@ export async function DELETE(
     }
 
     await requireGroupMembership(expense.groupId.toString(), user._id.toString());
+
+    if (expense.createdBy.toString() !== user._id.toString()) {
+      return forbidden('Only the user who created this expense can delete it');
+    }
 
     expense.status = 'deleted';
     expense.deletedAt = new Date();

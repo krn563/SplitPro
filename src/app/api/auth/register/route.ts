@@ -17,6 +17,7 @@ import { registerSchema } from '@/lib/validation/schemas';
 import { User } from '@/models/User';
 import { Session } from '@/models/Session';
 import { AuthToken } from '@/models/AuthToken';
+import { acceptInviteTokenForUser } from '@/services/invitation.service';
 
 export async function POST(request: Request) {
   try {
@@ -76,6 +77,12 @@ export async function POST(request: Request) {
     });
     await setSessionCookie(jwt, false);
 
+    const inviteToken =
+      typeof body?.inviteToken === 'string' ? body.inviteToken.trim() : '';
+    const joinedGroupId = inviteToken
+      ? await acceptInviteTokenForUser(inviteToken, user)
+      : null;
+
     return created({
       user: {
         id: user._id.toString(),
@@ -86,6 +93,7 @@ export async function POST(request: Request) {
         role: user.role,
         emailVerified: user.emailVerified,
       },
+      joinedGroupId,
       // Returned in dev/test only when EMAIL_PROVIDER=console
       ...(process.env.EMAIL_PROVIDER !== 'smtp' ? { verificationToken: rawVerifyToken } : {}),
     });

@@ -15,7 +15,9 @@ export interface IGroup extends Document {
     | 'event'
     | 'project'
     | 'household'
-    | 'general';
+    | 'general'
+    | 'friend';
+  isDirect?: boolean;
   ownerId: mongoose.Types.ObjectId;
   defaultCurrency: CurrencyCode;
   privacy: 'private' | 'invite_only' | 'public';
@@ -54,9 +56,11 @@ const GroupSchema = new Schema<IGroup>(
         'project',
         'household',
         'general',
+        'friend',
       ],
       default: 'general',
     },
+    isDirect: { type: Boolean, default: false, index: true },
     ownerId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     defaultCurrency: { type: String, default: 'INR' },
     privacy: {

@@ -14,7 +14,7 @@ import type { CurrencyCode } from '@/types';
 export default function ExpenseDetailPage() {
   const { expenseId } = useParams<{ expenseId: string }>();
   const router = useRouter();
-  const { toast } = useApp();
+  const { user, toast } = useApp();
   const qc = useQueryClient();
   const [commentText, setCommentText] = useState('');
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -35,6 +35,7 @@ export default function ExpenseDetailPage() {
           settlementStatus: string;
           settledAmountMinor: number;
           groupId: { _id: string; name: string };
+          createdBy?: { _id: string; name: string };
           payerAllocations: Array<{ userId: { _id: string; name: string }; amountMinor: number }>;
           participantAllocations: Array<{
             userId: { _id: string; name: string };
@@ -159,9 +160,11 @@ export default function ExpenseDetailPage() {
             <Button variant="outline" onClick={() => duplicateExpense.mutate()}>
               <Copy className="w-4 h-4" /> Duplicate
             </Button>
-            <Button variant="danger" onClick={() => setDeleteOpen(true)}>
-              <Trash2 className="w-4 h-4" /> Delete
-            </Button>
+            {exp.createdBy?._id === user?.id && (
+              <Button variant="danger" onClick={() => setDeleteOpen(true)}>
+                <Trash2 className="w-4 h-4" /> Delete
+              </Button>
+            )}
           </div>
         </div>
 
