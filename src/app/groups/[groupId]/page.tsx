@@ -11,6 +11,7 @@ import {
   LogOut,
   Plus,
   Sparkles,
+  Trash2,
   UserPlus,
   Users,
   X,
@@ -82,6 +83,7 @@ export default function GroupDetailPage() {
   const [addMemberOpen, setAddMemberOpen] = useState(false);
   const [showMembersOpen, setShowMembersOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
+  const [deleteExpenseTarget, setDeleteExpenseTarget] = useState<ExpenseItem | null>(null);
   const [partialModal, setPartialModal] = useState<OutstandingDebt | null>(null);
   const [combinedOpen, setCombinedOpen] = useState(false);
 
@@ -384,6 +386,17 @@ export default function GroupDetailPage() {
     onError: (err: Error) => toast(err.message, 'error'),
   });
 
+  const deleteExpense = useMutation({
+    mutationFn: (expenseId: string) =>
+      apiFetch(`/api/expenses/${expenseId}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      invalidateAll();
+      setDeleteExpenseTarget(null);
+      toast('Expense deleted and balances updated', 'info');
+    },
+    onError: (err: Error) => toast(err.message, 'error'),
+  });
+
   if (isLoading) {
     return (
       <AppShell>
@@ -576,6 +589,14 @@ export default function GroupDetailPage() {
                           Settle / Partial
                         </Button>
                       )}
+                      <button
+                        onClick={() => setDeleteExpenseTarget(exp)}
+                        className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition cursor-pointer"
+                        title="Delete expense"
+                        aria-label={`Delete ${exp.title}`}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </div>
                   </Card>
                 );
@@ -845,6 +866,35 @@ export default function GroupDetailPage() {
             </Button>
           </div>
         </div>
+      </Modal>
+
+      {/* Delete Expense Confirmation Modal */}
+      <Modal
+        open={Boolean(deleteExpenseTarget)}
+        onClose={() => setDeleteExpenseTarget(null)}
+        title="Delete Expense"
+      >
+        {deleteExpenseTarget && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Are you sure you want to delete <strong>{deleteExpenseTarget.title}</strong> (
+              {formatCurrency(deleteExpenseTarget.totalAmountMinor, deleteExpenseTarget.currency)}
+              )? Group balances will be recalculated automatically.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setDeleteExpenseTarget(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                disabled={deleteExpense.isPending}
+                onClick={() => deleteExpense.mutate(deleteExpenseTarget._id)}
+              >
+                {deleteExpense.isPending ? 'Deleting...' : 'Confirm Delete'}
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
 
       {/* Add Expense Modal */}

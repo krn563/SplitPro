@@ -2,20 +2,22 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Copy, MessageSquare } from 'lucide-react';
+import { ArrowLeft, Copy, MessageSquare, Trash2 } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
-import { Badge, Button, Card, Input } from '@/components/ui/primitives';
+import { Badge, Button, Card, Input, Modal } from '@/components/ui/primitives';
 import { useApp } from '@/components/providers/AppProviders';
 import { apiFetch, formatCurrency, formatDate } from '@/lib/utils';
 import type { CurrencyCode } from '@/types';
 
 export default function ExpenseDetailPage() {
   const { expenseId } = useParams<{ expenseId: string }>();
+  const router = useRouter();
   const { toast } = useApp();
   const qc = useQueryClient();
   const [commentText, setCommentText] = useState('');
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   const { data, isLoading } = useQuery({
     queryKey: ['expense-detail', expenseId],
@@ -98,6 +100,18 @@ export default function ExpenseDetailPage() {
     onSuccess: () => toast('Expense duplicated!', 'success'),
   });
 
+  const deleteExpense = useMutation({
+    mutationFn: () => apiFetch(`/api/expenses/${expenseId}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['group-expenses'] });
+      qc.invalidateQueries({ queryKey: ['group-balances'] });
+      qc.invalidateQueries({ queryKey: ['financial-summary'] });
+      toast('Expense deleted', 'info');
+      router.push(groupId ? `/groups/${groupId}` : '/expenses');
+    },
+    onError: (err: Error) => toast(err.message, 'error'),
+  });
+
   if (isLoading || !data) {
     return (
       <AppShell>
@@ -141,9 +155,14 @@ export default function ExpenseDetailPage() {
               {formatDate(exp.expenseDate)} &bull; Split method: {exp.splitType}
             </p>
           </div>
-          <Button variant="outline" onClick={() => duplicateExpense.mutate()}>
-            <Copy className="w-4 h-4" /> Duplicate
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" onClick={() => duplicateExpense.mutate()}>
+              <Copy className="w-4 h-4" /> Duplicate
+            </Button>
+            <Button variant="danger" onClick={() => setDeleteOpen(true)}>
+              <Trash2 className="w-4 h-4" /> Delete
+            </Button>
+          </div>
         </div>
 
         {/* Settlement Progress */}
@@ -260,6 +279,27 @@ export default function ExpenseDetailPage() {
           </form>
         </Card>
       </div>
+
+      <Modal open={deleteOpen} onClose={() => setDeleteOpen(false)} title="Delete Expense">
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            Are you sure you want to delete <strong>{exp.title}</strong>? Group balances will be
+            recalculated automatically.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setDeleteOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              disabled={deleteExpense.isPending}
+              onClick={() => deleteExpense.mutate()}
+            >
+              {deleteExpense.isPending ? 'Deleting...' : 'Confirm Delete'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </AppShell>
   );
 }
