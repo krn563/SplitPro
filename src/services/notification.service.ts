@@ -81,12 +81,16 @@ export async function createNotification(input: {
     entityId: input.entityId?.toString(),
   });
 
-  // Fire-and-forget Web Push notification (non-blocking)
-  void sendPushToUser(input.userId.toString(), {
-    title: input.title,
-    body: input.message,
-    url: resolveNotificationUrl(input),
-  }).catch(() => {});
+  // Await Web Push delivery so serverless functions (e.g., Netlify) don't terminate before it sends
+  try {
+    await sendPushToUser(input.userId.toString(), {
+      title: input.title,
+      body: input.message,
+      url: resolveNotificationUrl(input),
+    });
+  } catch {
+    // Non-fatal: in-app notification is already saved
+  }
 
   return notif;
 }
