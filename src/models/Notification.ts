@@ -20,7 +20,9 @@ export interface INotification extends Document {
     | 'recurring_reminder'
     | 'comment_mention'
     | 'friend_request'
-    | 'friend_accepted';
+    | 'friend_accepted'
+    | 'direct_expense_request'
+    | 'direct_expense_accepted';
   title: string;
   message: string;
   entityType?: string;

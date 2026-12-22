@@ -10,6 +10,7 @@ import { Expense } from '@/models/Expense';
 import { ExpenseSettlementAllocation } from '@/models/ExpenseSettlementAllocation';
 import { Group } from '@/models/Group';
 import { computeExpensePairwiseDebts } from '@/services/balance.service';
+import { syncGroupCoMembersAsFriends } from '@/services/friend-sync.service';
 import { createNotification } from '@/services/notification.service';
 
 const addFriendSchema = z.object({
@@ -22,14 +23,26 @@ export async function GET() {
     await connectDB();
     const myId = user._id.toString();
 
-    const friendships = await Friendship.find({
-      $or: [{ requesterId: user._id }, { recipientId: user._id }],
-      status: { $in: ['accepted', 'pending'] },
-    })
-      .sort({ updatedAt: -1 })
-      .populate('requesterId', 'name username email avatar preferredCurrency')
-      .populate('recipientId', 'name username email avatar preferredCurrency')
-      .lean();
+    await syncGroupCoMembersAsFriends(myId);
+
+    const [friendships, pendingDirectExpenses] = await Promise.all([
+      Friendship.find({
+        $or: [{ requesterId: user._id }, { recipientId: user._id }],
+        status: { $in: ['accepted', 'pending'] },
+      })
+        .sort({ updatedAt: -1 })
+        .populate('requesterId', 'name username email avatar preferredCurrency')
+        .populate('recipientId', 'name username email avatar preferredCurrency')
+        .lean(),
+      Expense.find({
+        pendingRecipientId: user._id,
+        approvalStatus: 'pending_acceptance',
+        status: 'active',
+      })
+        .sort({ createdAt: -1 })
+        .populate('createdBy', 'name username email')
+        .lean(),
+    ]);
 
     const accepted = friendships.filter((f) => f.status === 'accepted' && f.directGroupId);
     const friendIds = accepted.map((f) => {
@@ -140,7 +153,7 @@ export async function GET() {
         createdAt: f.createdAt,
       }));
 
-    return ok({ friends, incomingRequests, outgoingRequests });
+    return ok({ friends, incomingRequests, outgoingRequests, pendingDirectExpenses });
   } catch (err) {
     return handleApiError(err);
   }

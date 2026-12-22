@@ -193,6 +193,27 @@ export default function FriendDetailPage() {
     [selectedExpenses]
   );
 
+  const allOwedIds = useMemo(
+    () => (data?.expenses ?? []).filter((e) => e.youOweMinor > 0).map((e) => e._id),
+    [data?.expenses]
+  );
+
+  const breakdownBySource = useMemo(() => {
+    const map = new Map<string, { name: string; isDirect: boolean; netMinor: number; currency: CurrencyCode }>();
+    for (const exp of data?.expenses ?? []) {
+      const gid = exp.groupId?._id ?? 'unknown';
+      const entry = map.get(gid) ?? {
+        name: exp.groupId?.isDirect ? '1-on-1 Expenses' : exp.groupId?.name ?? 'Group',
+        isDirect: Boolean(exp.groupId?.isDirect),
+        netMinor: 0,
+        currency: exp.currency,
+      };
+      entry.netMinor += exp.theyOweYouRemainingMinor - exp.youOweRemainingMinor;
+      map.set(gid, entry);
+    }
+    return Array.from(map.values());
+  }, [data?.expenses]);
+
   if (isLoading || !data) {
     return (
       <AppShell>
@@ -218,6 +239,17 @@ export default function FriendDetailPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            {allOwedIds.length > 0 && selectedIds.length === 0 && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setSelectedIds(allOwedIds);
+                  setCollectiveOpen(true);
+                }}
+              >
+                <Layers className="w-4 h-4" /> Settle All Owed
+              </Button>
+            )}
             {selectedIds.length > 0 && (
               <Button variant="success" onClick={() => setCollectiveOpen(true)}>
                 <Layers className="w-4 h-4" /> Settle Selected ({selectedIds.length})
@@ -261,6 +293,33 @@ export default function FriendDetailPage() {
           </Card>
         </div>
 
+        {/* Breakdown by Source (1-on-1 & Each Shared Group) */}
+        {breakdownBySource.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {breakdownBySource.map((src, i) => (
+              <div
+                key={i}
+                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs flex items-center gap-2"
+              >
+                <span className="font-medium text-slate-600 dark:text-slate-300">{src.name}:</span>
+                <span
+                  className={`font-bold ${
+                    src.netMinor > 0
+                      ? 'text-emerald-600'
+                      : src.netMinor < 0
+                      ? 'text-red-600'
+                      : 'text-slate-400'
+                  }`}
+                >
+                  {src.netMinor === 0
+                    ? 'Settled'
+                    : formatCurrency(src.netMinor, src.currency, true)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Tabs */}
         <div className="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
           <button
@@ -288,6 +347,33 @@ export default function FriendDetailPage() {
         {/* Expenses List */}
         {tab === 'expenses' && (
           <div className="space-y-3">
+            {allOwedIds.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-100/80 dark:bg-slate-800/50 text-xs">
+                <label className="flex items-center gap-2 font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.length === allOwedIds.length && allOwedIds.length > 0}
+                    onChange={(e) => setSelectedIds(e.target.checked ? allOwedIds : [])}
+                  />
+                  Select all owed expenses ({allOwedIds.length})
+                </label>
+                {selectedIds.length > 0 && (
+                  <div className="flex items-center gap-3">
+                    <span className="font-semibold text-indigo-600 dark:text-indigo-400">
+                      Selected: {selectedIds.length} &bull;{' '}
+                      {formatCurrency(
+                        selectedTotalMinor,
+                        selectedExpenses[0]?.currency ?? data.currency
+                      )}
+                    </span>
+                    <Button size="sm" variant="success" onClick={() => setCollectiveOpen(true)}>
+                      Settle Selected
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+
             {data.expenses.length === 0 ? (
               <Card className="p-8 text-center text-sm text-slate-500">
                 No shared expenses with {data.friend.name} yet.

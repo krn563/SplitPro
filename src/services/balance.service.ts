@@ -1,6 +1,16 @@
 import type { CurrencyCode, SimplifiedTransfer } from '@/types';
 import { convertMinorAmount } from '@/lib/currency';
 
+type IdRef = string | { _id?: { toString(): string }; toString(): string };
+
+function extractId(ref: IdRef): string {
+  if (typeof ref === 'string') return ref;
+  if (ref && typeof ref === 'object' && '_id' in ref && ref._id) {
+    return ref._id.toString();
+  }
+  return ref.toString();
+}
+
 export interface ExpenseLike {
   _id: { toString(): string };
   title: string;
@@ -9,13 +19,14 @@ export interface ExpenseLike {
   currency: CurrencyCode;
   groupCurrencyAmountMinor?: number;
   exchangeRateUsed?: number;
-  payerAllocations: Array<{ userId: { toString(): string }; amountMinor: number }>;
+  payerAllocations: Array<{ userId: IdRef; amountMinor: number }>;
   participantAllocations: Array<{
-    userId: { toString(): string };
+    userId: IdRef;
     amountMinor: number;
     settledAmountMinor?: number;
   }>;
   status: 'active' | 'deleted';
+  approvalStatus?: string;
   settlementStatus: string;
 }
 
@@ -49,18 +60,23 @@ export function computeExpensePairwiseDebts(
   expense: ExpenseLike,
   allocations: AllocationLike[] = []
 ): ExpensePairwiseDebt[] {
-  if (expense.status === 'deleted') return [];
+  if (
+    expense.status === 'deleted' ||
+    (expense.approvalStatus && expense.approvalStatus !== 'approved')
+  ) {
+    return [];
+  }
 
   const expenseId = expense._id.toString();
   const netByUser = new Map<string, number>();
 
   for (const payer of expense.payerAllocations) {
-    const uid = payer.userId.toString();
+    const uid = extractId(payer.userId);
     netByUser.set(uid, (netByUser.get(uid) ?? 0) + payer.amountMinor);
   }
 
   for (const part of expense.participantAllocations) {
-    const uid = part.userId.toString();
+    const uid = extractId(part.userId);
     netByUser.set(uid, (netByUser.get(uid) ?? 0) - part.amountMinor);
   }
 
@@ -142,13 +158,18 @@ export function computeGroupNetBalances(
   const balances = new Map<string, number>();
 
   for (const exp of expenses) {
-    if (exp.status === 'deleted') continue;
+    if (
+      exp.status === 'deleted' ||
+      (exp.approvalStatus && exp.approvalStatus !== 'approved')
+    ) {
+      continue;
+    }
 
     const rate =
       exp.currency === groupCurrency ? 1 : (exp.exchangeRateUsed ?? undefined);
 
     for (const payer of exp.payerAllocations) {
-      const uid = payer.userId.toString();
+      const uid = extractId(payer.userId);
       const { convertedMinor } = convertMinorAmount(
         payer.amountMinor,
         exp.currency,
@@ -159,7 +180,7 @@ export function computeGroupNetBalances(
     }
 
     for (const part of exp.participantAllocations) {
-      const uid = part.userId.toString();
+      const uid = extractId(part.userId);
       const { convertedMinor } = convertMinorAmount(
         part.amountMinor,
         exp.currency,

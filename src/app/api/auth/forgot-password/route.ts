@@ -26,12 +26,6 @@ export async function POST(request: Request) {
       return ok({ sent: true });
     }
 
-    // Invalidate any previous unused reset tokens for this user
-    await AuthToken.updateMany(
-      { userId: user._id, type: 'password_reset', usedAt: { $exists: false } },
-      { $set: { usedAt: new Date() } }
-    );
-
     const rawToken = generateSecureToken(24);
     await AuthToken.create({
       userId: user._id,

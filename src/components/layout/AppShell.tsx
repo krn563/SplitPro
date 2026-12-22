@@ -29,18 +29,23 @@ import {
 import { useApp } from '@/components/providers/AppProviders';
 import { apiFetch, cn } from '@/lib/utils';
 
-const NAV_ITEMS = [
+const CORE_NAV_ITEMS = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/friends', label: 'Friends', icon: UserCheck },
   { href: '/groups', label: 'Groups', icon: Users },
   { href: '/expenses', label: 'Expenses', icon: Receipt },
   { href: '/settlements', label: 'Settlements', icon: ArrowLeftRight },
+];
+
+const SECONDARY_NAV_ITEMS = [
   { href: '/personal', label: 'Personal', icon: Wallet },
   { href: '/budgets', label: 'Budgets', icon: Target },
   { href: '/recurring', label: 'Recurring', icon: Repeat },
   { href: '/analytics', label: 'Analytics', icon: BarChart3 },
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
+
+const NAV_ITEMS = [...CORE_NAV_ITEMS, ...SECONDARY_NAV_ITEMS];
 
 interface NotificationItem {
   _id: string;
@@ -59,9 +64,11 @@ function getNotificationHref(n: NotificationItem): string {
     case 'group_invitation':
       return '/groups';
     case 'friend_request':
+    case 'direct_expense_request':
       return '/friends';
     case 'friend_accepted':
-      return n.groupId ? `/groups/${n.groupId}` : '/friends';
+    case 'direct_expense_accepted':
+      return n.entityId ? `/friends/${n.entityId}` : '/friends';
     case 'expense_created':
     case 'expense_edited':
     case 'comment_mention':
@@ -188,19 +195,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             const active = pathname === item.href || pathname.startsWith(item.href + '/');
             const Icon = item.icon;
             return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={cn(
-                  'flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors',
-                  active
-                    ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+              <React.Fragment key={item.href}>
+                {item.href === '/personal' && (
+                  <div className="my-2 border-t border-slate-200 dark:border-slate-800" />
                 )}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                {!collapsed && <span>{item.label}</span>}
-              </Link>
+                <Link
+                  href={item.href}
+                  className={cn(
+                    'flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors',
+                    active
+                      ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                  )}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  {!collapsed && <span>{item.label}</span>}
+                </Link>
+              </React.Fragment>
             );
           })}
         </nav>

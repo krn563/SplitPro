@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Check, Users, X } from 'lucide-react';
-import { Badge, Button, Card, Input, Select } from '@/components/ui/primitives';
+import { Badge, Button, Card, Input, PasswordInput, Select } from '@/components/ui/primitives';
 import { useApp } from '@/components/providers/AppProviders';
 import { apiFetch } from '@/lib/utils';
 
@@ -238,8 +238,7 @@ export default function ShareInvitePage() {
                   value={regForm.email}
                   onChange={(e) => setRegForm({ ...regForm, email: e.target.value })}
                 />
-                <Input
-                  type="password"
+                <PasswordInput
                   required
                   placeholder="Password (min 8 chars, upper, lower & number)"
                   value={regForm.password}
@@ -274,8 +273,7 @@ export default function ShareInvitePage() {
                   value={loginForm.email}
                   onChange={(e) => setLoginForm({ ...loginForm, email: e.target.value })}
                 />
-                <Input
-                  type="password"
+                <PasswordInput
                   required
                   placeholder="Password"
                   value={loginForm.password}

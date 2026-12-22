@@ -21,12 +21,14 @@ interface GroupSummary {
   totalSpendingMinor: number;
   myBalanceMinor: number;
   myRole: string;
+  archived?: boolean;
 }
 
 export default function GroupsPage() {
   const { toast } = useApp();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
   const [form, setForm] = useState({
     name: '',
     description: '',
@@ -36,8 +38,25 @@ export default function GroupsPage() {
   });
 
   const { data, isLoading } = useQuery({
-    queryKey: ['groups'],
-    queryFn: () => apiFetch<{ groups: GroupSummary[] }>('/api/groups'),
+    queryKey: ['groups', showArchived],
+    queryFn: () =>
+      apiFetch<{ groups: GroupSummary[] }>(
+        `/api/groups${showArchived ? '?includeArchived=true' : ''}`
+      ),
+  });
+
+  const restoreGroup = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch(`/api/groups/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ archived: false }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['groups'] });
+      qc.invalidateQueries({ queryKey: ['financial-summary'] });
+      toast('Group restored!', 'success');
+    },
+    onError: (err: Error) => toast(err.message, 'error'),
   });
 
   const createGroup = useMutation({
@@ -66,9 +85,17 @@ export default function GroupsPage() {
               Organize trips, roommates, households, and shared projects.
             </p>
           </div>
-          <Button onClick={() => setOpen(true)}>
-            <Plus className="w-4 h-4" /> Create Group
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setShowArchived(!showArchived)}
+            >
+              {showArchived ? 'Hide Archived' : 'Show Archived'}
+            </Button>
+            <Button onClick={() => setOpen(true)}>
+              <Plus className="w-4 h-4" /> Create Group
+            </Button>
+          </div>
         </div>
 
         <PendingInvitationsBanner />
@@ -96,9 +123,12 @@ export default function GroupsPage() {
                   <div>
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="font-semibold text-base">{g.name}</h3>
-                      <Badge variant="indigo" className="capitalize">
-                        {g.category}
-                      </Badge>
+                      <div className="flex items-center gap-1.5">
+                        {g.archived && <Badge variant="warning">Archived</Badge>}
+                        <Badge variant="indigo" className="capitalize">
+                          {g.category}
+                        </Badge>
+                      </div>
                     </div>
                     {g.description && (
                       <p className="text-xs text-slate-500 mt-1 line-clamp-2">{g.description}</p>
@@ -106,19 +136,32 @@ export default function GroupsPage() {
                   </div>
                   <div className="mt-5 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
                     <span className="text-slate-500">{g.memberCount} members</span>
-                    <span
-                      className={`font-semibold ${
-                        g.myBalanceMinor > 0
-                          ? 'text-emerald-600'
-                          : g.myBalanceMinor < 0
-                          ? 'text-red-600'
-                          : 'text-slate-500'
-                      }`}
-                    >
-                      {g.myBalanceMinor === 0
-                        ? 'Settled'
-                        : formatCurrency(g.myBalanceMinor, g.defaultCurrency, true)}
-                    </span>
+                    {g.archived && g.myRole === 'owner' ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          restoreGroup.mutate(g.id);
+                        }}
+                      >
+                        Restore
+                      </Button>
+                    ) : (
+                      <span
+                        className={`font-semibold ${
+                          g.myBalanceMinor > 0
+                            ? 'text-emerald-600'
+                            : g.myBalanceMinor < 0
+                            ? 'text-red-600'
+                            : 'text-slate-500'
+                        }`}
+                      >
+                        {g.myBalanceMinor === 0
+                          ? 'Settled'
+                          : formatCurrency(g.myBalanceMinor, g.defaultCurrency, true)}
+                      </span>
+                    )}
                   </div>
                 </Card>
               </Link>

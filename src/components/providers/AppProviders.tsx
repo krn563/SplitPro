@@ -124,6 +124,9 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     setThemeState(saved);
     applyTheme(saved);
     refreshUser();
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
   }, [applyTheme, refreshUser]);
 
   return (

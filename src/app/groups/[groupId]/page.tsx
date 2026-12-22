@@ -13,6 +13,7 @@ import {
   LogOut,
   Pencil,
   Plus,
+  Settings,
   Sparkles,
   Trash2,
   UserPlus,
@@ -50,6 +51,15 @@ interface ExpenseItem {
   createdBy?: { _id: string; name: string };
   payerAllocations: Array<{ userId: { _id: string; name: string }; amountMinor: number }>;
   participantAllocations: Array<{ userId: { _id: string; name: string }; amountMinor: number }>;
+  items?: Array<{
+    name: string;
+    quantity: number;
+    unitPriceMinor: number;
+    assignedUserIds: string[];
+  }>;
+  taxMinor?: number;
+  tipMinor?: number;
+  discountMinor?: number;
 }
 
 interface OutstandingDebt {
@@ -93,10 +103,24 @@ export default function GroupDetailPage() {
   const [addExpenseOpen, setAddExpenseOpen] = useState(false);
   const [addMemberOpen, setAddMemberOpen] = useState(false);
   const [showMembersOpen, setShowMembersOpen] = useState(false);
+  const [groupSettingsOpen, setGroupSettingsOpen] = useState(false);
+  const [deleteGroupConfirmOpen, setDeleteGroupConfirmOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
+
+  const [groupForm, setGroupForm] = useState({
+    name: '',
+    description: '',
+    category: 'general',
+    defaultCurrency: 'INR',
+    privacy: 'invite_only',
+    simplifyDebts: true,
+    allowMembersToInvite: true,
+  });
   const [deleteExpenseTarget, setDeleteExpenseTarget] = useState<ExpenseItem | null>(null);
   const [partialModal, setPartialModal] = useState<OutstandingDebt | null>(null);
   const [combinedOpen, setCombinedOpen] = useState(false);
+  const [multiSelectedIds, setMultiSelectedIds] = useState<string[]>([]);
+  const [multiSettleOpen, setMultiSettleOpen] = useState(false);
 
   // Add Member state
   const [memberIdentifier, setMemberIdentifier] = useState('');
@@ -113,6 +137,12 @@ export default function GroupDetailPage() {
   const [multiPayers, setMultiPayers] = useState<Record<string, string>>({});
   const [expParticipants, setExpParticipants] = useState<string[]>([]);
   const [customValues, setCustomValues] = useState<Record<string, string>>({});
+  const [billItems, setBillItems] = useState<
+    Array<{ name: string; quantity: string; unitPriceMajor: string; assignedUserIds: string[] }>
+  >([]);
+  const [billTaxMajor, setBillTaxMajor] = useState('');
+  const [billTipMajor, setBillTipMajor] = useState('');
+  const [billDiscountMajor, setBillDiscountMajor] = useState('');
 
   // Partial Payment state
   const [partialAmountMajor, setPartialAmountMajor] = useState('');
@@ -129,7 +159,18 @@ export default function GroupDetailPage() {
     queryKey: ['group', groupId],
     queryFn: () =>
       apiFetch<{
-        group: { id: string; name: string; category: string; defaultCurrency: CurrencyCode; description?: string; myRole?: string; isDirect?: boolean };
+        group: {
+          id: string;
+          name: string;
+          category: string;
+          defaultCurrency: CurrencyCode;
+          description?: string;
+          privacy?: string;
+          archived?: boolean;
+          settings?: { simplifyDebts?: boolean; allowMembersToInvite?: boolean };
+          myRole?: string;
+          isDirect?: boolean;
+        };
         members: MemberItem[];
       }>(`/api/groups/${groupId}`),
   });
@@ -266,11 +307,109 @@ export default function GroupDetailPage() {
     onError: (err: Error) => toast(err.message, 'error'),
   });
 
+  const changeMemberRole = useMutation({
+    mutationFn: ({ memberId, role }: { memberId: string; role: 'admin' | 'member' }) =>
+      apiFetch(`/api/groups/${groupId}/members/${memberId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ role }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['group', groupId] });
+      qc.invalidateQueries({ queryKey: ['group-members-detail', groupId] });
+      toast('Member role updated', 'success');
+    },
+    onError: (err: Error) => toast(err.message, 'error'),
+  });
+
+  const updateGroupSettings = useMutation({
+    mutationFn: () =>
+      apiFetch(`/api/groups/${groupId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: groupForm.name,
+          description: groupForm.description,
+          category: groupForm.category,
+          defaultCurrency: groupForm.defaultCurrency,
+          privacy: groupForm.privacy,
+          settings: {
+            simplifyDebts: groupForm.simplifyDebts,
+            allowMembersToInvite: groupForm.allowMembersToInvite,
+          },
+        }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['group', groupId] });
+      qc.invalidateQueries({ queryKey: ['groups'] });
+      setGroupSettingsOpen(false);
+      toast('Group settings updated!', 'success');
+    },
+    onError: (err: Error) => toast(err.message, 'error'),
+  });
+
+  const toggleArchiveGroup = useMutation({
+    mutationFn: (archived: boolean) =>
+      apiFetch(`/api/groups/${groupId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ archived }),
+      }),
+    onSuccess: (_res, archived) => {
+      qc.invalidateQueries({ queryKey: ['group', groupId] });
+      qc.invalidateQueries({ queryKey: ['groups'] });
+      qc.invalidateQueries({ queryKey: ['financial-summary'] });
+      toast(archived ? 'Group archived' : 'Group restored', 'info');
+      if (archived) router.push('/groups');
+    },
+    onError: (err: Error) => toast(err.message, 'error'),
+  });
+
+  const deleteGroupPermanently = useMutation({
+    mutationFn: () => apiFetch(`/api/groups/${groupId}?permanent=true`, { method: 'DELETE' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['groups'] });
+      qc.invalidateQueries({ queryKey: ['financial-summary'] });
+      toast('Group permanently deleted', 'info');
+      router.push('/groups');
+    },
+    onError: (err: Error) => toast(err.message, 'error'),
+  });
+
   const createExpense = useMutation({
     mutationFn: () => {
-      const totalAmountMinor = toMinorUnits(Number(expAmountMajor), currency);
+      const itemizedItems =
+        expSplitType === 'itemized'
+          ? billItems.map((it) => ({
+              name: it.name.trim() || 'Item',
+              quantity: Math.max(1, Math.round(Number(it.quantity || 1))),
+              unitPriceMinor: toMinorUnits(Number(it.unitPriceMajor || 0), currency),
+              assignedUserIds:
+                it.assignedUserIds.length > 0
+                  ? it.assignedUserIds
+                  : members.map((m) => m.userId._id),
+            }))
+          : [];
+      const taxMinor = expSplitType === 'itemized' ? toMinorUnits(Number(billTaxMajor || 0), currency) : 0;
+      const tipMinor = expSplitType === 'itemized' ? toMinorUnits(Number(billTipMajor || 0), currency) : 0;
+      const discountMinor =
+        expSplitType === 'itemized' ? toMinorUnits(Number(billDiscountMajor || 0), currency) : 0;
+
+      const totalAmountMinor =
+        expSplitType === 'itemized'
+          ? itemizedItems.reduce((s, it) => s + it.quantity * it.unitPriceMinor, 0) +
+            taxMinor +
+            tipMinor -
+            discountMinor
+          : toMinorUnits(Number(expAmountMajor), currency);
+
+      if (totalAmountMinor <= 0) {
+        throw new Error('Total expense amount must be greater than zero');
+      }
+
       const participants =
-        expParticipants.length > 0 ? expParticipants : members.map((m) => m.userId._id);
+        expSplitType === 'itemized'
+          ? Array.from(new Set(itemizedItems.flatMap((it) => it.assignedUserIds)))
+          : expParticipants.length > 0
+          ? expParticipants
+          : members.map((m) => m.userId._id);
 
       let payerAllocations: Array<{ userId: string; amountMinor: number }>;
       if (payerMode === 'single') {
@@ -305,7 +444,15 @@ export default function GroupDetailPage() {
         participantIds: participants,
       };
 
-      if (expSplitType === 'unequal' || expSplitType === 'exact') {
+      if (expSplitType === 'itemized') {
+        if (itemizedItems.length === 0) {
+          throw new Error('Add at least one item for an itemized split');
+        }
+        payload.items = itemizedItems;
+        payload.taxMinor = taxMinor;
+        payload.tipMinor = tipMinor;
+        payload.discountMinor = discountMinor;
+      } else if (expSplitType === 'unequal' || expSplitType === 'exact') {
         const map: Record<string, number> = {};
         participants.forEach((uid) => {
           map[uid] = toMinorUnits(Number(customValues[uid] || 0), currency);
@@ -401,6 +548,45 @@ export default function GroupDetailPage() {
     onError: (err: Error) => toast(err.message, 'error'),
   });
 
+  const settleMultiInGroup = useMutation({
+    mutationFn: async () => {
+      const selectedSet = new Set(multiSelectedIds);
+      const byCreditor = new Map<string, { expenseIds: string[]; totalMinor: number }>();
+      for (const d of myDebts) {
+        if (!selectedSet.has(d.expenseId)) continue;
+        const cur = byCreditor.get(d.creditorId) ?? { expenseIds: [], totalMinor: 0 };
+        cur.expenseIds.push(d.expenseId);
+        cur.totalMinor += d.availableToPayMinor;
+        byCreditor.set(d.creditorId, cur);
+      }
+      if (byCreditor.size === 0) {
+        throw new Error('No owed expenses selected');
+      }
+      for (const [creditorId, info] of byCreditor.entries()) {
+        await apiFetch('/api/settlements/combined', {
+          method: 'POST',
+          body: JSON.stringify({
+            groupId,
+            recipientId: creditorId,
+            totalAmountMinor: info.totalMinor,
+            expenseIds: info.expenseIds,
+            allocationMode: 'chronological',
+            paymentMethod: partialMethod,
+            paymentReference: partialRef || undefined,
+          }),
+        });
+      }
+    },
+    onSuccess: () => {
+      invalidateAll();
+      setMultiSettleOpen(false);
+      setMultiSelectedIds([]);
+      setPartialRef('');
+      toast('All selected group expenses settled (awaiting confirmation)!', 'success');
+    },
+    onError: (err: Error) => toast(err.message, 'error'),
+  });
+
   const confirmSettlement = useMutation({
     mutationFn: (id: string) =>
       apiFetch(`/api/settlements/${id}/confirm`, { method: 'POST' }),
@@ -466,6 +652,27 @@ export default function GroupDetailPage() {
             <Button variant="outline" onClick={() => setShowMembersOpen(true)}>
               <Users className="w-4 h-4" /> Show Members ({members.length})
             </Button>
+            {!groupData?.group.isDirect &&
+              (groupData?.group.myRole === 'owner' || groupData?.group.myRole === 'admin') && (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    const g = groupData.group;
+                    setGroupForm({
+                      name: g.name,
+                      description: g.description ?? '',
+                      category: g.category,
+                      defaultCurrency: g.defaultCurrency,
+                      privacy: g.privacy ?? 'invite_only',
+                      simplifyDebts: g.settings?.simplifyDebts ?? true,
+                      allowMembersToInvite: g.settings?.allowMembersToInvite ?? true,
+                    });
+                    setGroupSettingsOpen(true);
+                  }}
+                >
+                  <Settings className="w-4 h-4" /> Settings
+                </Button>
+              )}
             {!groupData?.group.isDirect && (
               <Button variant="outline" onClick={() => setAddMemberOpen(true)}>
                 <UserPlus className="w-4 h-4" /> Invite Member
@@ -509,6 +716,79 @@ export default function GroupDetailPage() {
             </Button>
           </div>
         </div>
+
+        {/* Simplified Group Dues Summary (Who You Owe / Who Owes You) */}
+        <Card className="p-4">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-sm font-semibold">Simplified Group Dues</h2>
+            <span className="text-xs text-slate-500">Based on current balances</span>
+          </div>
+          {(() => {
+            const owedByCreditor = new Map<string, { amountMinor: number; expenseIds: string[] }>();
+            for (const d of myDebts) {
+              const cur = owedByCreditor.get(d.creditorId) ?? { amountMinor: 0, expenseIds: [] };
+              cur.amountMinor += d.availableToPayMinor;
+              cur.expenseIds.push(d.expenseId);
+              owedByCreditor.set(d.creditorId, cur);
+            }
+            const owedToMe = (balancesData?.simplifiedPlan ?? []).filter(
+              (t) => t.toUserId === user?.id
+            );
+
+            if (owedByCreditor.size === 0 && owedToMe.length === 0) {
+              return (
+                <p className="text-sm text-emerald-600 font-medium">
+                  You are all settled up in this group!
+                </p>
+              );
+            }
+
+            return (
+              <div className="grid sm:grid-cols-2 gap-2.5">
+                {Array.from(owedByCreditor.entries()).map(([creditorId, info]) => (
+                  <div
+                    key={creditorId}
+                    className="p-3 rounded-xl bg-red-50/70 dark:bg-red-950/20 border border-red-200 dark:border-red-900 flex items-center justify-between gap-2 text-sm"
+                  >
+                    <div>
+                      <span className="text-slate-600 dark:text-slate-300">You owe </span>
+                      <strong>{memberNameMap.get(creditorId) ?? 'Member'}</strong>
+                      <p className="font-bold text-red-600">
+                        {formatCurrency(info.amountMinor, currency)}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setCombinedRecipientId(creditorId);
+                        setSelectedExpenseIds(info.expenseIds);
+                        setCombinedAmountMajor(String(toMajorUnits(info.amountMinor, currency)));
+                        setCombinedOpen(true);
+                      }}
+                    >
+                      Settle
+                    </Button>
+                  </div>
+                ))}
+                {owedToMe.map((t, idx) => (
+                  <div
+                    key={idx}
+                    className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900 flex items-center justify-between gap-2 text-sm"
+                  >
+                    <div>
+                      <strong>{memberNameMap.get(t.fromUserId) ?? 'Member'}</strong>
+                      <span className="text-slate-600 dark:text-slate-300"> owes you</span>
+                      <p className="font-bold text-emerald-600">
+                        {formatCurrency(t.amountMinor, t.currency)}
+                      </p>
+                    </div>
+                    <Badge variant="success">Receivable</Badge>
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
+        </Card>
 
         {/* Smart Daily Consolidation Suggestions */}
         {(outstandingData?.dailySuggestions ?? []).map((sug) => (
@@ -570,6 +850,49 @@ export default function GroupDetailPage() {
         {/* Expenses Tab */}
         {tab === 'expenses' && (
           <div className="space-y-3">
+            {myDebts.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-100/80 dark:bg-slate-800/50 text-xs">
+                {(() => {
+                  const allOwedExpIds = Array.from(new Set(myDebts.map((d) => d.expenseId)));
+                  const selectedTotal = myDebts
+                    .filter((d) => multiSelectedIds.includes(d.expenseId))
+                    .reduce((s, d) => s + d.availableToPayMinor, 0);
+                  return (
+                    <>
+                      <label className="flex items-center gap-2 font-medium cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={
+                            multiSelectedIds.length === allOwedExpIds.length &&
+                            allOwedExpIds.length > 0
+                          }
+                          onChange={(e) =>
+                            setMultiSelectedIds(e.target.checked ? allOwedExpIds : [])
+                          }
+                        />
+                        Select all owed expenses ({allOwedExpIds.length})
+                      </label>
+                      {multiSelectedIds.length > 0 && (
+                        <div className="flex items-center gap-3">
+                          <span className="font-semibold text-indigo-600 dark:text-indigo-400">
+                            Selected: {multiSelectedIds.length} &bull;{' '}
+                            {formatCurrency(selectedTotal, currency)}
+                          </span>
+                          <Button
+                            size="sm"
+                            variant="success"
+                            onClick={() => setMultiSettleOpen(true)}
+                          >
+                            Settle Selected
+                          </Button>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
+            )}
+
             {(expensesData?.expenses ?? []).length === 0 ? (
               <Card className="p-8 text-center text-sm text-slate-500">
                 No expenses yet. Click &ldquo;Add Expense&rdquo; to split your first bill.
@@ -577,36 +900,53 @@ export default function GroupDetailPage() {
             ) : (
               expensesData?.expenses.map((exp) => {
                 const myDebt = myDebts.find((d) => d.expenseId === exp._id);
+                const isSelected = multiSelectedIds.includes(exp._id);
                 return (
                   <Card key={exp._id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <Link
-                          href={`/expenses/${exp._id}`}
-                          className="font-semibold text-base hover:text-indigo-600"
-                        >
-                          {exp.title}
-                        </Link>
-                        <Badge variant="neutral">{exp.categoryName}</Badge>
-                        <Badge
-                          variant={
-                            exp.settlementStatus === 'fully_paid'
-                              ? 'success'
-                              : exp.settlementStatus === 'partially_paid'
-                              ? 'warning'
-                              : exp.settlementStatus === 'pending_confirmation'
-                              ? 'indigo'
-                              : 'danger'
+                    <div className="flex items-start gap-3">
+                      {myDebt && (
+                        <input
+                          type="checkbox"
+                          className="mt-1.5"
+                          checked={isSelected}
+                          onChange={(e) =>
+                            setMultiSelectedIds(
+                              e.target.checked
+                                ? [...multiSelectedIds, exp._id]
+                                : multiSelectedIds.filter((id) => id !== exp._id)
+                            )
                           }
-                        >
-                          {exp.settlementStatus.replace('_', ' ')}
-                        </Badge>
+                        />
+                      )}
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <Link
+                            href={`/expenses/${exp._id}`}
+                            className="font-semibold text-base hover:text-indigo-600"
+                          >
+                            {exp.title}
+                          </Link>
+                          <Badge variant="neutral">{exp.categoryName}</Badge>
+                          <Badge
+                            variant={
+                              exp.settlementStatus === 'fully_paid'
+                                ? 'success'
+                                : exp.settlementStatus === 'partially_paid'
+                                ? 'warning'
+                                : exp.settlementStatus === 'pending_confirmation'
+                                ? 'indigo'
+                                : 'danger'
+                            }
+                          >
+                            {exp.settlementStatus.replace('_', ' ')}
+                          </Badge>
+                        </div>
+                        <p className="text-xs text-slate-500 mt-1">
+                          {formatDate(exp.expenseDate)} &bull; Paid by{' '}
+                          {exp.payerAllocations.map((p) => p.userId?.name ?? 'Member').join(', ')} &bull;{' '}
+                          Split: {exp.splitType}
+                        </p>
                       </div>
-                      <p className="text-xs text-slate-500 mt-1">
-                        {formatDate(exp.expenseDate)} &bull; Paid by{' '}
-                        {exp.payerAllocations.map((p) => p.userId?.name ?? 'Member').join(', ')} &bull;{' '}
-                        Split: {exp.splitType}
-                      </p>
                     </div>
 
                     <div className="flex items-center gap-3">
@@ -942,13 +1282,27 @@ export default function GroupDetailPage() {
                     </p>
                   </div>
                   {canRemove && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => removeMember.mutate(m.userId._id)}
-                    >
-                      Remove
-                    </Button>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          changeMemberRole.mutate({
+                            memberId: m.userId._id,
+                            role: m.role === 'admin' ? 'member' : 'admin',
+                          })
+                        }
+                      >
+                        {m.role === 'admin' ? 'Make Member' : 'Make Admin'}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => removeMember.mutate(m.userId._id)}
+                      >
+                        Remove
+                      </Button>
+                    </div>
                   )}
                 </div>
               );
@@ -977,6 +1331,170 @@ export default function GroupDetailPage() {
               </div>
             </div>
           )}
+        </div>
+      </Modal>
+
+      {/* Group Settings Modal */}
+      <Modal
+        open={groupSettingsOpen}
+        onClose={() => setGroupSettingsOpen(false)}
+        title="Group Settings"
+        maxWidth="max-w-lg"
+      >
+        <div className="space-y-6">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              updateGroupSettings.mutate();
+            }}
+            className="space-y-4"
+          >
+            <div>
+              <label className="block text-sm font-medium mb-1">Group Name</label>
+              <Input
+                required
+                value={groupForm.name}
+                onChange={(e) => setGroupForm({ ...groupForm, name: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-1">Description</label>
+              <Input
+                value={groupForm.description}
+                onChange={(e) => setGroupForm({ ...groupForm, description: e.target.value })}
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="block text-sm font-medium mb-1">Category</label>
+                <Select
+                  value={groupForm.category}
+                  onChange={(e) => setGroupForm({ ...groupForm, category: e.target.value })}
+                >
+                  <option value="trip">Trip</option>
+                  <option value="roommates">Roommates</option>
+                  <option value="family">Family</option>
+                  <option value="couple">Couple</option>
+                  <option value="party">Party</option>
+                  <option value="event">Event</option>
+                  <option value="household">Household</option>
+                  <option value="general">General</option>
+                </Select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">Currency</label>
+                <Select
+                  value={groupForm.defaultCurrency}
+                  onChange={(e) =>
+                    setGroupForm({ ...groupForm, defaultCurrency: e.target.value })
+                  }
+                >
+                  <option value="INR">INR (₹)</option>
+                  <option value="USD">USD ($)</option>
+                  <option value="EUR">EUR (€)</option>
+                  <option value="GBP">GBP (£)</option>
+                  <option value="AED">AED</option>
+                </Select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">Privacy</label>
+                <Select
+                  value={groupForm.privacy}
+                  onChange={(e) => setGroupForm({ ...groupForm, privacy: e.target.value })}
+                >
+                  <option value="invite_only">Invite Only</option>
+                  <option value="private">Private</option>
+                  <option value="public">Public</option>
+                </Select>
+              </div>
+            </div>
+
+            <div className="space-y-2 text-sm">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={groupForm.simplifyDebts}
+                  onChange={(e) =>
+                    setGroupForm({ ...groupForm, simplifyDebts: e.target.checked })
+                  }
+                />
+                Simplify group debts automatically
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={groupForm.allowMembersToInvite}
+                  onChange={(e) =>
+                    setGroupForm({ ...groupForm, allowMembersToInvite: e.target.checked })
+                  }
+                />
+                Allow regular members to invite others
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setGroupSettingsOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={updateGroupSettings.isPending}>
+                {updateGroupSettings.isPending ? 'Saving...' : 'Save Settings'}
+              </Button>
+            </div>
+          </form>
+
+          {groupData?.group.myRole === 'owner' && (
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-red-600">
+                Danger Zone (Owner Only)
+              </h4>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => toggleArchiveGroup.mutate(!groupData.group.archived)}
+                >
+                  {groupData.group.archived ? 'Restore Group' : 'Archive Group'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="danger"
+                  onClick={() => {
+                    setGroupSettingsOpen(false);
+                    setDeleteGroupConfirmOpen(true);
+                  }}
+                >
+                  <Trash2 className="w-4 h-4" /> Delete Group Permanently
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      {/* Permanent Delete Group Confirmation Modal */}
+      <Modal
+        open={deleteGroupConfirmOpen}
+        onClose={() => setDeleteGroupConfirmOpen(false)}
+        title="Delete Group Permanently"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            Are you sure you want to permanently delete <strong>{groupData?.group.name}</strong>?
+            This will remove all expenses, settlements, and member records in this group and cannot
+            be undone.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setDeleteGroupConfirmOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              disabled={deleteGroupPermanently.isPending}
+              onClick={() => deleteGroupPermanently.mutate()}
+            >
+              {deleteGroupPermanently.isPending ? 'Deleting...' : 'Confirm Permanent Delete'}
+            </Button>
+          </div>
         </div>
       </Modal>
 
@@ -1064,8 +1582,27 @@ export default function GroupDetailPage() {
                 type="number"
                 step="0.01"
                 min="0.01"
-                required
-                value={expAmountMajor}
+                required={expSplitType !== 'itemized'}
+                readOnly={expSplitType === 'itemized'}
+                value={
+                  expSplitType === 'itemized'
+                    ? String(
+                        toMajorUnits(
+                          billItems.reduce(
+                            (s, it) =>
+                              s +
+                              Math.max(1, Math.round(Number(it.quantity || 1))) *
+                                toMinorUnits(Number(it.unitPriceMajor || 0), currency),
+                            0
+                          ) +
+                            toMinorUnits(Number(billTaxMajor || 0), currency) +
+                            toMinorUnits(Number(billTipMajor || 0), currency) -
+                            toMinorUnits(Number(billDiscountMajor || 0), currency),
+                          currency
+                        )
+                      )
+                    : expAmountMajor
+                }
                 onChange={(e) => setExpAmountMajor(e.target.value)}
                 placeholder="1500.00"
               />
@@ -1091,12 +1628,26 @@ export default function GroupDetailPage() {
               <label className="block text-sm font-medium mb-1">Split Method</label>
               <Select
                 value={expSplitType}
-                onChange={(e) => setExpSplitType(e.target.value as SplitType)}
+                onChange={(e) => {
+                  const next = e.target.value as SplitType;
+                  setExpSplitType(next);
+                  if (next === 'itemized' && billItems.length === 0) {
+                    setBillItems([
+                      {
+                        name: '',
+                        quantity: '1',
+                        unitPriceMajor: '',
+                        assignedUserIds: members.map((m) => m.userId._id),
+                      },
+                    ]);
+                  }
+                }}
               >
                 <option value="equal">Equal</option>
                 <option value="unequal">Unequal</option>
                 <option value="percentage">Percentage (%)</option>
                 <option value="shares">Shares</option>
+                <option value="itemized">Itemized (By Items)</option>
               </Select>
             </div>
           </div>
@@ -1193,50 +1744,199 @@ export default function GroupDetailPage() {
             )}
           </div>
 
-          <div>
-            <label className="block text-sm font-medium mb-1.5">Participants</label>
-            <div className="space-y-2 max-h-44 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-xl p-3">
-              {members.map((m) => {
-                const checked = expParticipants.includes(m.userId._id);
-                return (
-                  <div key={m.userId._id} className="flex items-center justify-between gap-3">
-                    <label className="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={checked}
+          {expSplitType === 'itemized' ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <label className="block text-sm font-medium">Bill Items</label>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    setBillItems([
+                      ...billItems,
+                      {
+                        name: '',
+                        quantity: '1',
+                        unitPriceMajor: '',
+                        assignedUserIds: members.map((m) => m.userId._id),
+                      },
+                    ])
+                  }
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add Item
+                </Button>
+              </div>
+
+              <div className="space-y-3 max-h-56 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-xl p-3">
+                {billItems.map((item, idx) => (
+                  <div
+                    key={idx}
+                    className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 space-y-2"
+                  >
+                    <div className="grid grid-cols-12 gap-2 items-center">
+                      <Input
+                        className="col-span-5 h-8 text-xs"
+                        placeholder="Item name"
+                        required
+                        value={item.name}
                         onChange={(e) => {
-                          if (e.target.checked) {
-                            setExpParticipants([...expParticipants, m.userId._id]);
-                          } else {
-                            setExpParticipants(expParticipants.filter((id) => id !== m.userId._id));
-                          }
+                          const next = [...billItems];
+                          next[idx] = { ...next[idx], name: e.target.value };
+                          setBillItems(next);
                         }}
                       />
-                      {m.userId.name}
-                    </label>
-                    {checked && expSplitType !== 'equal' && (
+                      <Input
+                        type="number"
+                        min="1"
+                        className="col-span-2 h-8 text-xs"
+                        placeholder="Qty"
+                        value={item.quantity}
+                        onChange={(e) => {
+                          const next = [...billItems];
+                          next[idx] = { ...next[idx], quantity: e.target.value };
+                          setBillItems(next);
+                        }}
+                      />
                       <Input
                         type="number"
                         step="0.01"
-                        className="w-28 h-8 text-xs"
-                        placeholder={
-                          expSplitType === 'percentage'
-                            ? '%'
-                            : expSplitType === 'shares'
-                            ? 'Shares'
-                            : currency
-                        }
-                        value={customValues[m.userId._id] ?? ''}
-                        onChange={(e) =>
-                          setCustomValues({ ...customValues, [m.userId._id]: e.target.value })
-                        }
+                        min="0"
+                        className="col-span-4 h-8 text-xs"
+                        placeholder={`Price (${currency})`}
+                        required
+                        value={item.unitPriceMajor}
+                        onChange={(e) => {
+                          const next = [...billItems];
+                          next[idx] = { ...next[idx], unitPriceMajor: e.target.value };
+                          setBillItems(next);
+                        }}
                       />
-                    )}
+                      {billItems.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setBillItems(billItems.filter((_, i) => i !== idx))}
+                          className="col-span-1 text-slate-400 hover:text-red-500 flex justify-center cursor-pointer"
+                          title="Remove item"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2 text-xs">
+                      {members.map((m) => {
+                        const assigned = item.assignedUserIds.includes(m.userId._id);
+                        return (
+                          <label key={m.userId._id} className="flex items-center gap-1 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={assigned}
+                              onChange={(e) => {
+                                const next = [...billItems];
+                                const cur = next[idx].assignedUserIds;
+                                next[idx] = {
+                                  ...next[idx],
+                                  assignedUserIds: e.target.checked
+                                    ? [...cur, m.userId._id]
+                                    : cur.filter((id) => id !== m.userId._id),
+                                };
+                                setBillItems(next);
+                              }}
+                            />
+                            {m.userId.name}
+                          </label>
+                        );
+                      })}
+                    </div>
                   </div>
-                );
-              })}
+                ))}
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-xs text-slate-500 mb-1">Tax ({currency})</label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    className="h-8 text-xs"
+                    placeholder="0"
+                    value={billTaxMajor}
+                    onChange={(e) => setBillTaxMajor(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-500 mb-1">Tip ({currency})</label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    className="h-8 text-xs"
+                    placeholder="0"
+                    value={billTipMajor}
+                    onChange={(e) => setBillTipMajor(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-500 mb-1">Discount ({currency})</label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    className="h-8 text-xs"
+                    placeholder="0"
+                    value={billDiscountMajor}
+                    onChange={(e) => setBillDiscountMajor(e.target.value)}
+                  />
+                </div>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div>
+              <label className="block text-sm font-medium mb-1.5">Participants</label>
+              <div className="space-y-2 max-h-44 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-xl p-3">
+                {members.map((m) => {
+                  const checked = expParticipants.includes(m.userId._id);
+                  return (
+                    <div key={m.userId._id} className="flex items-center justify-between gap-3">
+                      <label className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setExpParticipants([...expParticipants, m.userId._id]);
+                            } else {
+                              setExpParticipants(expParticipants.filter((id) => id !== m.userId._id));
+                            }
+                          }}
+                        />
+                        {m.userId.name}
+                      </label>
+                      {checked && expSplitType !== 'equal' && (
+                        <Input
+                          type="number"
+                          step="0.01"
+                          className="w-28 h-8 text-xs"
+                          placeholder={
+                            expSplitType === 'percentage'
+                              ? '%'
+                              : expSplitType === 'shares'
+                              ? 'Shares'
+                              : currency
+                          }
+                          value={customValues[m.userId._id] ?? ''}
+                          onChange={(e) =>
+                            setCustomValues({ ...customValues, [m.userId._id]: e.target.value })
+                          }
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setAddExpenseOpen(false)}>
@@ -1442,6 +2142,80 @@ export default function GroupDetailPage() {
               disabled={recordCombined.isPending || selectedExpenseIds.length === 0}
             >
               Record Combined Settlement
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Multi-Creditor Settle Selected Expenses Modal */}
+      <Modal
+        open={multiSettleOpen}
+        onClose={() => setMultiSettleOpen(false)}
+        title={`Settle ${multiSelectedIds.length} Selected Expenses`}
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            settleMultiInGroup.mutate();
+          }}
+          className="space-y-4"
+        >
+          {(() => {
+            const selectedSet = new Set(multiSelectedIds);
+            const byCreditor = new Map<string, { count: number; totalMinor: number }>();
+            let grandTotal = 0;
+            for (const d of myDebts) {
+              if (!selectedSet.has(d.expenseId)) continue;
+              const cur = byCreditor.get(d.creditorId) ?? { count: 0, totalMinor: 0 };
+              cur.count += 1;
+              cur.totalMinor += d.availableToPayMinor;
+              grandTotal += d.availableToPayMinor;
+              byCreditor.set(d.creditorId, cur);
+            }
+            return (
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-sm space-y-1.5">
+                {Array.from(byCreditor.entries()).map(([cid, info]) => (
+                  <div key={cid} className="flex justify-between text-xs">
+                    <span>
+                      To <strong>{memberNameMap.get(cid) ?? 'Member'}</strong> ({info.count}{' '}
+                      expense{info.count === 1 ? '' : 's'})
+                    </span>
+                    <span className="font-semibold">
+                      {formatCurrency(info.totalMinor, currency)}
+                    </span>
+                  </div>
+                ))}
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex justify-between font-bold">
+                  <span>Total Settlement</span>
+                  <span>{formatCurrency(grandTotal, currency)}</span>
+                </div>
+              </div>
+            );
+          })()}
+
+          <div className="grid grid-cols-2 gap-3">
+            <Select
+              value={partialMethod}
+              onChange={(e) => setPartialMethod(e.target.value as typeof partialMethod)}
+            >
+              <option value="upi">UPI</option>
+              <option value="bank_transfer">Bank Transfer</option>
+              <option value="cash">Cash</option>
+              <option value="other">Other</option>
+            </Select>
+            <Input
+              placeholder="Reference # (optional)"
+              value={partialRef}
+              onChange={(e) => setPartialRef(e.target.value)}
+            />
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setMultiSettleOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="success" disabled={settleMultiInGroup.isPending}>
+              {settleMultiInGroup.isPending ? 'Settling...' : 'Settle All Selected'}
             </Button>
           </div>
         </form>

@@ -64,6 +64,8 @@ export interface IExpense extends Document {
   settledAmountMinor: number;
   settlementStatus: ExpenseSettlementStatus;
   history: IExpenseHistoryEntry[];
+  approvalStatus: 'approved' | 'pending_acceptance' | 'declined';
+  pendingRecipientId?: mongoose.Types.ObjectId;
   status: 'active' | 'deleted';
   deletedAt?: Date;
   deletedBy?: mongoose.Types.ObjectId;
@@ -164,6 +166,13 @@ const ExpenseSchema = new Schema<IExpense>(
         ],
       },
     ],
+    approvalStatus: {
+      type: String,
+      enum: ['approved', 'pending_acceptance', 'declined'],
+      default: 'approved',
+      index: true,
+    },
+    pendingRecipientId: { type: Schema.Types.ObjectId, ref: 'User', index: true },
     status: { type: String, enum: ['active', 'deleted'], default: 'active', index: true },
     deletedAt: { type: Date },
     deletedBy: { type: Schema.Types.ObjectId, ref: 'User' },

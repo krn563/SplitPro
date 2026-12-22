@@ -3,6 +3,10 @@ import { requireGroupMembership, requireUser } from '@/lib/auth/middleware';
 import { updateGroupSchema } from '@/lib/validation/schemas';
 import { Group } from '@/models/Group';
 import { GroupMember } from '@/models/GroupMember';
+import { Expense } from '@/models/Expense';
+import { SettlementTransaction } from '@/models/SettlementTransaction';
+import { ExpenseSettlementAllocation } from '@/models/ExpenseSettlementAllocation';
+import { Invitation } from '@/models/Invitation';
 import { logActivity } from '@/services/notification.service';
 
 export async function GET(
@@ -74,13 +78,32 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ groupId: string }> }
 ) {
   try {
     const { user } = await requireUser();
     const { groupId } = await context.params;
     await requireGroupMembership(groupId, user._id.toString(), ['owner']);
+
+    const url = new URL(request.url);
+    const permanent = url.searchParams.get('permanent') === 'true';
+
+    if (permanent) {
+      const group = await Group.findById(groupId);
+      if (!group) return notFound('Group not found');
+
+      await Promise.all([
+        ExpenseSettlementAllocation.deleteMany({ groupId: group._id }),
+        SettlementTransaction.deleteMany({ groupId: group._id }),
+        Expense.deleteMany({ groupId: group._id }),
+        Invitation.deleteMany({ groupId: group._id }),
+        GroupMember.deleteMany({ groupId: group._id }),
+        Group.deleteOne({ _id: group._id }),
+      ]);
+
+      return ok({ deleted: true, permanent: true });
+    }
 
     const group = await Group.findByIdAndUpdate(
       groupId,

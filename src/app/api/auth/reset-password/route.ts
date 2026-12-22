@@ -24,7 +24,7 @@ export async function POST(request: Request) {
     const tokenDoc = await AuthToken.findOne({
       tokenHash: hashToken(token),
       type: 'password_reset',
-      usedAt: { $exists: false },
+      $or: [{ usedAt: { $exists: false } }, { usedAt: null }],
       expiresAt: { $gt: new Date() },
     });
 
@@ -38,8 +38,16 @@ export async function POST(request: Request) {
 
     const passwordHash = await hashPassword(newPassword);
     await User.updateOne({ _id: tokenDoc.userId }, { $set: { passwordHash } });
-    tokenDoc.usedAt = new Date();
-    await tokenDoc.save();
+
+    // Mark this and any other pending reset tokens for this user as used
+    await AuthToken.updateMany(
+      {
+        userId: tokenDoc.userId,
+        type: 'password_reset',
+        $or: [{ usedAt: { $exists: false } }, { usedAt: null }],
+      },
+      { $set: { usedAt: new Date() } }
+    );
 
     // Invalidate all existing sessions on password reset
     await Session.updateMany(

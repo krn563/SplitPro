@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Button, Card, Input, Select } from '@/components/ui/primitives';
+import { Button, Card, Input, PasswordInput, Select } from '@/components/ui/primitives';
 import { useApp } from '@/components/providers/AppProviders';
 import { apiFetch } from '@/lib/utils';
 
@@ -94,8 +94,7 @@ export default function RegisterPage() {
 
           <div>
             <label className="block text-sm font-medium mb-1.5">Password</label>
-            <Input
-              type="password"
+            <PasswordInput
               required
               value={form.password}
               onChange={(e) => setForm({ ...form, password: e.target.value })}

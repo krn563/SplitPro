@@ -61,6 +61,7 @@ export async function GET(
       Expense.find({
         groupId: { $in: sharedGroupIds },
         status: 'active',
+        approvalStatus: { $ne: 'pending_acceptance' },
         $or: [
           { 'payerAllocations.userId': { $in: [user._id, friendId] } },
           { 'participantAllocations.userId': { $in: [user._id, friendId] } },
@@ -95,41 +96,47 @@ export async function GET(
     let totalYouOweMinor = 0;
     let totalTheyOweYouMinor = 0;
 
-    const sharedExpenses = expenses.map((exp) => {
-      const debts = computeExpensePairwiseDebts(exp, allocations);
-      const youOweDebt = debts.find(
-        (d) => d.debtorId === myId && d.creditorId === friendId
-      );
-      const theyOweDebt = debts.find(
-        (d) => d.debtorId === friendId && d.creditorId === myId
-      );
-
-      if (youOweDebt && youOweDebt.remainingMinor > 0) {
-        const { convertedMinor } = convertMinorAmount(
-          youOweDebt.remainingMinor,
-          exp.currency,
-          preferredCurrency
+    const sharedExpenses = expenses
+      .map((exp) => {
+        const debts = computeExpensePairwiseDebts(exp, allocations);
+        const youOweDebt = debts.find(
+          (d) => d.debtorId === myId && d.creditorId === friendId
         );
-        totalYouOweMinor += convertedMinor;
-      }
-
-      if (theyOweDebt && theyOweDebt.remainingMinor > 0) {
-        const { convertedMinor } = convertMinorAmount(
-          theyOweDebt.remainingMinor,
-          exp.currency,
-          preferredCurrency
+        const theyOweDebt = debts.find(
+          (d) => d.debtorId === friendId && d.creditorId === myId
         );
-        totalTheyOweYouMinor += convertedMinor;
-      }
 
-      return {
-        ...exp,
-        youOweMinor: youOweDebt?.availableToPayMinor ?? 0,
-        youOweRemainingMinor: youOweDebt?.remainingMinor ?? 0,
-        theyOweYouMinor: theyOweDebt?.availableToPayMinor ?? 0,
-        theyOweYouRemainingMinor: theyOweDebt?.remainingMinor ?? 0,
-      };
-    });
+        if (!youOweDebt && !theyOweDebt) {
+          return null;
+        }
+
+        if (youOweDebt && youOweDebt.remainingMinor > 0) {
+          const { convertedMinor } = convertMinorAmount(
+            youOweDebt.remainingMinor,
+            exp.currency,
+            preferredCurrency
+          );
+          totalYouOweMinor += convertedMinor;
+        }
+
+        if (theyOweDebt && theyOweDebt.remainingMinor > 0) {
+          const { convertedMinor } = convertMinorAmount(
+            theyOweDebt.remainingMinor,
+            exp.currency,
+            preferredCurrency
+          );
+          totalTheyOweYouMinor += convertedMinor;
+        }
+
+        return {
+          ...exp,
+          youOweMinor: youOweDebt?.availableToPayMinor ?? 0,
+          youOweRemainingMinor: youOweDebt?.remainingMinor ?? 0,
+          theyOweYouMinor: theyOweDebt?.availableToPayMinor ?? 0,
+          theyOweYouRemainingMinor: theyOweDebt?.remainingMinor ?? 0,
+        };
+      })
+      .filter((e): e is NonNullable<typeof e> => e !== null);
 
     return ok({
       friendshipId: friendship._id.toString(),

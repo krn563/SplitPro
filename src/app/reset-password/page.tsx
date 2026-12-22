@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { CheckCircle2 } from 'lucide-react';
-import { Button, Card, Input } from '@/components/ui/primitives';
+import { Button, Card, Input, PasswordInput } from '@/components/ui/primitives';
 import { apiFetch } from '@/lib/utils';
 
 export default function ResetPasswordPage() {
@@ -17,7 +17,7 @@ export default function ResetPasswordPage() {
   useEffect(() => {
     const paramToken = new URLSearchParams(window.location.search).get('token');
     if (paramToken) {
-      setToken(paramToken);
+      setToken(paramToken.replace(/\s+/g, ''));
     }
   }, []);
 
@@ -34,7 +34,7 @@ export default function ResetPasswordPage() {
     try {
       await apiFetch('/api/auth/reset-password', {
         method: 'POST',
-        body: JSON.stringify({ token, newPassword }),
+        body: JSON.stringify({ token: token.replace(/\s+/g, ''), newPassword }),
       });
       setDone(true);
     } catch (err) {
@@ -92,8 +92,7 @@ export default function ResetPasswordPage() {
 
             <div>
               <label className="block text-sm font-medium mb-1.5">New Password</label>
-              <Input
-                type="password"
+              <PasswordInput
                 required
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
@@ -103,8 +102,7 @@ export default function ResetPasswordPage() {
 
             <div>
               <label className="block text-sm font-medium mb-1.5">Confirm New Password</label>
-              <Input
-                type="password"
+              <PasswordInput
                 required
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}

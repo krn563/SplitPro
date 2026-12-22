@@ -58,7 +58,7 @@ export async function GET(request: Request) {
       };
     }
 
-    const [allGroupExpenses, allAllocations, pendingSettlementsCount, personalExpenses] =
+    const [allGroupExpenses, allAllocations, pendingSettlementsCount, personalExpenses, memberCounts] =
       await Promise.all([
         Expense.find({
           groupId: { $in: groups.map((g) => g._id) },
@@ -77,7 +77,18 @@ export async function GET(request: Request) {
           type: 'expense',
           ...dateFilter,
         }).lean(),
+        GroupMember.aggregate([
+          { $match: { groupId: { $in: groups.map((g) => g._id) }, status: 'active' } },
+          { $group: { _id: '$groupId', count: { $sum: 1 } } },
+        ]),
       ]);
+
+    const memberCountMap = new Map<string, number>(
+      memberCounts.map((c: { _id: { toString(): string }; count: number }) => [
+        c._id.toString(),
+        c.count,
+      ])
+    );
 
     const targetCurrency = user.preferredCurrency;
     let totalYouOweMinor = 0;
@@ -128,18 +139,21 @@ export async function GET(request: Request) {
         }
       }
 
-      const memberCount = memberships.filter((m) => m.groupId.toString() === gid).length || 1;
+      const memberCount = memberCountMap.get(gid) ?? 1;
 
       return {
         id: gid,
         name: g.name,
         category: g.category,
+        isDirect: Boolean(g.isDirect),
         defaultCurrency: g.defaultCurrency,
         totalSpendingMinor: groupSpendMinor,
         userBalanceMinor: userNetGroupMinor,
         memberCount,
       };
     });
+
+    const regularGroupSummaries = groupSummaries.filter((g) => !g.isDirect);
 
     let personalSpendingMinor = 0;
     for (const pe of personalExpenses) {
@@ -160,10 +174,10 @@ export async function GET(request: Request) {
         totalGroupExpensesMinor,
         personalSpendingMinor,
         pendingSettlementsCount,
-        activeGroupsCount: groups.length,
+        activeGroupsCount: regularGroupSummaries.length,
         partiallySettledExpensesCount: partiallySettledCount,
       },
-      groups: groupSummaries,
+      groups: regularGroupSummaries,
     });
   } catch (err) {
     return handleApiError(err);

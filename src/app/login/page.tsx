@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Button, Card, Input } from '@/components/ui/primitives';
+import { Button, Card, Input, PasswordInput } from '@/components/ui/primitives';
 import { useApp } from '@/components/providers/AppProviders';
 import { apiFetch } from '@/lib/utils';
 
@@ -75,8 +75,7 @@ export default function LoginPage() {
                 Forgot password?
               </Link>
             </div>
-            <Input
-              type="password"
+            <PasswordInput
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}

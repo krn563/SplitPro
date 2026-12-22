@@ -32,6 +32,10 @@ export async function apiFetch<T>(url: string, options?: RequestInit): Promise<T
       ...(options?.headers ?? {}),
     },
   });
+  const contentType = res.headers.get('content-type') ?? '';
+  if (!contentType.includes('application/json')) {
+    throw new Error(`Unexpected server response (${res.status}). Please refresh and try again.`);
+  }
   const json = await res.json();
   if (!res.ok || !json.success) {
     throw new Error(json?.error?.message ?? 'Request failed');

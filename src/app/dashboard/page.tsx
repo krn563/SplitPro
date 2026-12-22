@@ -52,6 +52,19 @@ export default function DashboardPage() {
       apiFetch<FinancialSummaryResponse>(`/api/users/me/financial-summary?range=${range}`),
   });
 
+  const { data: friendsData } = useQuery({
+    queryKey: ['friends'],
+    queryFn: () =>
+      apiFetch<{
+        friends: Array<{
+          friendshipId: string;
+          currency: CurrencyCode;
+          myBalanceMinor: number;
+          friend: { id: string; name: string; username: string };
+        }>;
+      }>('/api/friends'),
+  });
+
   const { data: activityData } = useQuery({
     queryKey: ['user-activity'],
     queryFn: () =>
@@ -191,6 +204,52 @@ export default function DashboardPage() {
             <p className="mt-2 text-2xl font-bold">{s?.partiallySettledExpensesCount ?? 0}</p>
           </Card>
         </div>
+
+        {/* Simplified Balances by Person */}
+        {(friendsData?.friends ?? []).some((f) => f.myBalanceMinor !== 0) && (
+          <Card className="p-5">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h2 className="text-base font-semibold">Who You Owe &amp; Who Owes You</h2>
+                <p className="text-xs text-slate-500">
+                  Combined across all shared groups and 1-on-1 expenses
+                </p>
+              </div>
+              <Link href="/friends" className="text-xs text-indigo-600 hover:underline">
+                View all friends
+              </Link>
+            </div>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {friendsData?.friends
+                .filter((f) => f.myBalanceMinor !== 0)
+                .map((f) => (
+                  <Link key={f.friendshipId} href={`/friends/${f.friendshipId}`}>
+                    <div
+                      className={`p-3.5 rounded-xl border flex items-center justify-between gap-2 transition hover:shadow-xs ${
+                        f.myBalanceMinor < 0
+                          ? 'bg-red-50/60 dark:bg-red-950/20 border-red-200 dark:border-red-900'
+                          : 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-sm truncate">{f.friend.name}</p>
+                        <p className="text-xs text-slate-500">
+                          {f.myBalanceMinor < 0 ? 'You owe' : 'Owes you'}
+                        </p>
+                      </div>
+                      <span
+                        className={`font-bold text-sm shrink-0 ${
+                          f.myBalanceMinor < 0 ? 'text-red-600' : 'text-emerald-600'
+                        }`}
+                      >
+                        {formatCurrency(Math.abs(f.myBalanceMinor), f.currency)}
+                      </span>
+                    </div>
+                  </Link>
+                ))}
+            </div>
+          </Card>
+        )}
 
         {/* Groups Overview & Recent Activity */}
         <div className="grid lg:grid-cols-3 gap-6">

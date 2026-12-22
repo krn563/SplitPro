@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Download, LogOut } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
-import { Button, Card, Input, Select } from '@/components/ui/primitives';
+import { Button, Card, Input, PasswordInput, Select } from '@/components/ui/primitives';
 import { useApp, type ThemeMode } from '@/components/providers/AppProviders';
 import { apiFetch } from '@/lib/utils';
 import type { CurrencyCode } from '@/types';
@@ -98,14 +98,12 @@ export default function SettingsPage() {
         <Card className="p-6 space-y-4">
           <h2 className="font-semibold text-lg">Change Password</h2>
           <div className="grid sm:grid-cols-2 gap-4">
-            <Input
-              type="password"
+            <PasswordInput
               placeholder="Current password"
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
             />
-            <Input
-              type="password"
+            <PasswordInput
               placeholder="New password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
