@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Copy, MessageSquare, Trash2 } from 'lucide-react';
+import { ArrowLeft, Bell, Copy, MessageSquare, Trash2 } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { Badge, Button, Card, Input, Modal } from '@/components/ui/primitives';
 import { useApp } from '@/components/providers/AppProviders';
@@ -101,6 +101,21 @@ export default function ExpenseDetailPage() {
     onSuccess: () => toast('Expense duplicated!', 'success'),
   });
 
+  const sendReminder = useMutation({
+    mutationFn: () =>
+      apiFetch<{ sentCount: number }>('/api/reminders/send', {
+        method: 'POST',
+        body: JSON.stringify({ expenseIds: [expenseId] }),
+      }),
+    onSuccess: (res) => {
+      toast(
+        `Payment reminder sent to ${res.sentCount} ${res.sentCount === 1 ? 'person' : 'people'}!`,
+        'success'
+      );
+    },
+    onError: (err: Error) => toast(err.message, 'error'),
+  });
+
   const deleteExpense = useMutation({
     mutationFn: () => apiFetch(`/api/expenses/${expenseId}`, { method: 'DELETE' }),
     onSuccess: () => {
@@ -156,7 +171,16 @@ export default function ExpenseDetailPage() {
               {formatDate(exp.expenseDate)} &bull; Split method: {exp.splitType}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {exp.settlementStatus !== 'fully_paid' && (
+              <Button
+                variant="outline"
+                disabled={sendReminder.isPending}
+                onClick={() => sendReminder.mutate()}
+              >
+                <Bell className="w-4 h-4" /> Send Reminder
+              </Button>
+            )}
             <Button variant="outline" onClick={() => duplicateExpense.mutate()}>
               <Copy className="w-4 h-4" /> Duplicate
             </Button>

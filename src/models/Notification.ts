@@ -22,7 +22,8 @@ export interface INotification extends Document {
     | 'friend_request'
     | 'friend_accepted'
     | 'direct_expense_request'
-    | 'direct_expense_accepted';
+    | 'direct_expense_accepted'
+    | 'payment_reminder';
   title: string;
   message: string;
   entityType?: string;
@@ -47,6 +48,8 @@ const NotificationSchema = new Schema<INotification>(
 );
 
 NotificationSchema.index({ userId: 1, readAt: 1, createdAt: -1 });
+// Automatically delete read notifications 3 days (259,200s) after readAt; unread notifications have no readAt and are kept
+NotificationSchema.index({ readAt: 1 }, { expireAfterSeconds: 259200 });
 
 export const Notification: Model<INotification> =
   mongoose.models.Notification ||

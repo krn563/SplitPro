@@ -7,7 +7,13 @@ import { Expense } from '@/models/Expense';
 import { ExpenseSettlementAllocation } from '@/models/ExpenseSettlementAllocation';
 import { SettlementTransaction } from '@/models/SettlementTransaction';
 import { PersonalExpense } from '@/models/PersonalExpense';
-import { computeGroupNetBalances } from '@/services/balance.service';
+import { User } from '@/models/User';
+import {
+  computeExpensePairwiseDebts,
+  computeGroupNetBalances,
+} from '@/services/balance.service';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
@@ -96,6 +102,22 @@ export async function GET(request: Request) {
     let totalGroupExpensesMinor = 0;
     let partiallySettledCount = 0;
 
+    interface BreakdownRow {
+      expenseId: string;
+      expenseTitle: string;
+      groupId: string;
+      groupName: string;
+      isDirect: boolean;
+      counterpartyId: string;
+      amountMinor: number;
+      currency: string;
+      preferredAmountMinor: number;
+    }
+
+    const youOweRows: BreakdownRow[] = [];
+    const owedToYouRows: BreakdownRow[] = [];
+    const counterpartyIds = new Set<string>();
+
     const groupSummaries = groups.map((g) => {
       const gid = g._id.toString();
       const gExpenses = allGroupExpenses.filter((e) => e.groupId.toString() === gid);
@@ -104,14 +126,43 @@ export async function GET(request: Request) {
       const netMap = computeGroupNetBalances(gExpenses, gAllocations, g.defaultCurrency);
       const userNetGroupMinor = netMap.get(userId) ?? 0;
 
-      const { convertedMinor: userNetPreferred } = convertMinorAmount(
-        userNetGroupMinor,
-        g.defaultCurrency,
-        targetCurrency
-      );
-
-      if (userNetPreferred < 0) totalYouOweMinor += -userNetPreferred;
-      else if (userNetPreferred > 0) totalOwedToYouMinor += userNetPreferred;
+      for (const exp of gExpenses) {
+        const debts = computeExpensePairwiseDebts(exp, gAllocations);
+        for (const d of debts) {
+          if (d.remainingMinor <= 0) continue;
+          if (d.debtorId === userId) {
+            const pref = convertMinorAmount(d.remainingMinor, exp.currency, targetCurrency).convertedMinor;
+            totalYouOweMinor += pref;
+            counterpartyIds.add(d.creditorId);
+            youOweRows.push({
+              expenseId: d.expenseId,
+              expenseTitle: d.title,
+              groupId: gid,
+              groupName: g.name,
+              isDirect: Boolean(g.isDirect),
+              counterpartyId: d.creditorId,
+              amountMinor: d.remainingMinor,
+              currency: exp.currency,
+              preferredAmountMinor: pref,
+            });
+          } else if (d.creditorId === userId) {
+            const pref = convertMinorAmount(d.remainingMinor, exp.currency, targetCurrency).convertedMinor;
+            totalOwedToYouMinor += pref;
+            counterpartyIds.add(d.debtorId);
+            owedToYouRows.push({
+              expenseId: d.expenseId,
+              expenseTitle: d.title,
+              groupId: gid,
+              groupName: g.name,
+              isDirect: Boolean(g.isDirect),
+              counterpartyId: d.debtorId,
+              amountMinor: d.remainingMinor,
+              currency: exp.currency,
+              preferredAmountMinor: pref,
+            });
+          }
+        }
+      }
 
       let groupSpendMinor = 0;
       for (const exp of gExpenses) {
@@ -165,6 +216,19 @@ export async function GET(request: Request) {
       personalSpendingMinor += convertedMinor;
     }
 
+    const counterparties = await User.find({ _id: { $in: Array.from(counterpartyIds) } })
+      .select('name username')
+      .lean();
+    const userNameMap = new Map(
+      counterparties.map((u) => [u._id.toString(), u.name])
+    );
+
+    const attachNames = (rows: BreakdownRow[]) =>
+      rows.map((r) => ({
+        ...r,
+        counterpartyName: userNameMap.get(r.counterpartyId) ?? 'Member',
+      }));
+
     return ok({
       currency: targetCurrency,
       summary: {
@@ -177,6 +241,8 @@ export async function GET(request: Request) {
         activeGroupsCount: regularGroupSummaries.length,
         partiallySettledExpensesCount: partiallySettledCount,
       },
+      youOweBreakdown: attachNames(youOweRows),
+      owedToYouBreakdown: attachNames(owedToYouRows),
       groups: regularGroupSummaries,
     });
   } catch (err) {

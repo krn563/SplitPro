@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { connectDB } from '@/lib/db/connection';
+
+export const dynamic = 'force-dynamic';
 import { badRequest, conflict, created, handleApiError, notFound, ok } from '@/lib/api/response';
 import { requireUser } from '@/lib/auth/middleware';
 import { convertMinorAmount } from '@/lib/currency';
@@ -70,7 +72,15 @@ export async function GET() {
       groupsByFriend.set(fid, set);
     }
 
-    const allSharedGroupIds = Array.from(sharedGroupIdsSet);
+    const activeGroups = await Group.find({
+      _id: { $in: Array.from(sharedGroupIdsSet) },
+      archived: false,
+    })
+      .select('_id')
+      .lean();
+    const allSharedGroupIds = activeGroups.map((g) => g._id);
+    const activeGroupSet = new Set(allSharedGroupIds.map((id) => id.toString()));
+
     const [expenses, allocations] = await Promise.all([
       Expense.find({ groupId: { $in: allSharedGroupIds }, status: 'active' }).lean(),
       ExpenseSettlementAllocation.find({
@@ -99,7 +109,8 @@ export async function GET() {
       let sharedCount = 0;
 
       for (const exp of expenses) {
-        if (!sharedSet.has(exp.groupId.toString())) continue;
+        const expGid = exp.groupId.toString();
+        if (!sharedSet.has(expGid) || !activeGroupSet.has(expGid)) continue;
         const debts = computeExpensePairwiseDebts(exp, allocations);
         const dYou = debts.find((d) => d.debtorId === myId && d.creditorId === fid);
         const dThey = debts.find((d) => d.debtorId === fid && d.creditorId === myId);

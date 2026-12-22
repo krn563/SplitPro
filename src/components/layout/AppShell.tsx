@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -89,6 +89,10 @@ function getNotificationHref(n: NotificationItem): string {
       return '/budgets';
     case 'recurring_reminder':
       return '/recurring';
+    case 'payment_reminder':
+      if (n.entityType === 'friendship' && n.entityId) return `/friends/${n.entityId}`;
+      if (n.entityType === 'expense' && n.entityId) return `/expenses/${n.entityId}`;
+      return n.groupId ? `/groups/${n.groupId}` : '/friends';
     default:
       return '/dashboard';
   }
@@ -132,6 +136,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     mutationFn: () => apiFetch('/api/notifications/read-all', { method: 'POST' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['notifications'] }),
   });
+
+  // Live real-time SSE sync — automatically refreshes active views without manual reload
+  useEffect(() => {
+    if (!user) return;
+    const es = new EventSource('/api/events');
+    const invalidateLive = () => {
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+      qc.invalidateQueries({ queryKey: ['financial-summary'] });
+      qc.invalidateQueries({ queryKey: ['friends'] });
+      qc.invalidateQueries({ queryKey: ['friend-detail'] });
+      qc.invalidateQueries({ queryKey: ['groups'] });
+      qc.invalidateQueries({ queryKey: ['group'] });
+      qc.invalidateQueries({ queryKey: ['group-expenses'] });
+      qc.invalidateQueries({ queryKey: ['group-balances'] });
+      qc.invalidateQueries({ queryKey: ['group-outstanding'] });
+      qc.invalidateQueries({ queryKey: ['group-settlements'] });
+      qc.invalidateQueries({ queryKey: ['expense-detail'] });
+      qc.invalidateQueries({ queryKey: ['user-activity'] });
+      qc.invalidateQueries({ queryKey: ['pending-invitations'] });
+    };
+
+    es.addEventListener('sync', invalidateLive);
+    return () => {
+      es.removeEventListener('sync', invalidateLive);
+      es.close();
+    };
+  }, [user, qc]);
 
   if (loadingUser) {
     return (
@@ -330,7 +361,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
 
             {notifOpen && (
-              <div className="absolute right-0 top-12 w-80 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl p-4 z-50">
+              <div className="absolute right-0 top-12 w-[calc(100vw-2rem)] sm:w-80 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl p-4 z-50">
                 <div className="flex items-center justify-between mb-3">
                   <span className="font-semibold text-sm">Notifications</span>
                   <button
@@ -375,7 +406,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 p-4 lg:p-8 pb-24 lg:pb-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-4 lg:p-8 pb-24 lg:pb-8 max-w-7xl w-full mx-auto overflow-x-hidden">
           {children}
         </main>
 

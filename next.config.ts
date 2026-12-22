@@ -9,7 +9,7 @@ const nextConfig: NextConfig = {
       },
     ],
   },
-  serverExternalPackages: ['mongoose', 'bcryptjs'],
+  serverExternalPackages: ['mongoose', 'bcryptjs', 'web-push'],
 };
 
 export default nextConfig;

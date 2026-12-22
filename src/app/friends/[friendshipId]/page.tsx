@@ -4,7 +4,7 @@ import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Check, Layers, Plus, X } from 'lucide-react';
+import { ArrowLeft, Bell, Check, Layers, Plus, X } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { Badge, Button, Card, Input, Modal, Select } from '@/components/ui/primitives';
 import { useApp } from '@/components/providers/AppProviders';
@@ -38,6 +38,14 @@ interface FriendDetailResponse {
     totalTheyOweYouMinor: number;
     netBalanceMinor: number;
   };
+  sharedGroups?: Array<{
+    id: string;
+    name: string;
+    isDirect: boolean;
+    defaultCurrency: CurrencyCode;
+    netMinor: number;
+    simplifiedNetMinor?: number;
+  }>;
   expenses: FriendExpenseItem[];
   settlements: Array<{
     _id: string;
@@ -119,7 +127,7 @@ export default function FriendDetailPage() {
         method: 'POST',
         body: JSON.stringify({
           mode: 'combined',
-          expenseIds: selectedIds,
+          expenseIds: selectedOwedByMeIds,
           paymentMethod,
           paymentReference: paymentRef || undefined,
         }),
@@ -130,6 +138,23 @@ export default function FriendDetailPage() {
       setSelectedIds([]);
       setPaymentRef('');
       toast('Selected expenses settled!', 'success');
+    },
+    onError: (err: Error) => toast(err.message, 'error'),
+  });
+
+  const sendReminder = useMutation({
+    mutationFn: (expenseIds: string[]) =>
+      apiFetch<{ sentCount: number }>('/api/reminders/send', {
+        method: 'POST',
+        body: JSON.stringify({
+          expenseIds,
+          friendId: data?.friend.id,
+          friendshipId,
+        }),
+      }),
+    onSuccess: () => {
+      toast(`Reminder sent to ${data?.friend.name ?? 'friend'}!`, 'success');
+      setSelectedIds([]);
     },
     onError: (err: Error) => toast(err.message, 'error'),
   });
@@ -183,9 +208,25 @@ export default function FriendDetailPage() {
     onError: (err: Error) => toast(err.message, 'error'),
   });
 
-  const selectedExpenses = useMemo(
-    () => (data?.expenses ?? []).filter((e) => selectedIds.includes(e._id)),
+  const selectedOwedByMeIds = useMemo(
+    () =>
+      (data?.expenses ?? [])
+        .filter((e) => selectedIds.includes(e._id) && e.youOweMinor > 0)
+        .map((e) => e._id),
     [data?.expenses, selectedIds]
+  );
+
+  const selectedTheyOweIds = useMemo(
+    () =>
+      (data?.expenses ?? [])
+        .filter((e) => selectedIds.includes(e._id) && e.theyOweYouMinor > 0)
+        .map((e) => e._id),
+    [data?.expenses, selectedIds]
+  );
+
+  const selectedExpenses = useMemo(
+    () => (data?.expenses ?? []).filter((e) => selectedOwedByMeIds.includes(e._id)),
+    [data?.expenses, selectedOwedByMeIds]
   );
 
   const selectedTotalMinor = useMemo(
@@ -198,21 +239,31 @@ export default function FriendDetailPage() {
     [data?.expenses]
   );
 
+  const allTheyOweIds = useMemo(
+    () => (data?.expenses ?? []).filter((e) => e.theyOweYouMinor > 0).map((e) => e._id),
+    [data?.expenses]
+  );
+
+  const allSelectableIds = useMemo(
+    () =>
+      (data?.expenses ?? [])
+        .filter((e) => e.youOweMinor > 0 || e.theyOweYouMinor > 0)
+        .map((e) => e._id),
+    [data?.expenses]
+  );
+
   const breakdownBySource = useMemo(() => {
-    const map = new Map<string, { name: string; isDirect: boolean; netMinor: number; currency: CurrencyCode }>();
-    for (const exp of data?.expenses ?? []) {
-      const gid = exp.groupId?._id ?? 'unknown';
-      const entry = map.get(gid) ?? {
-        name: exp.groupId?.isDirect ? '1-on-1 Expenses' : exp.groupId?.name ?? 'Group',
-        isDirect: Boolean(exp.groupId?.isDirect),
-        netMinor: 0,
-        currency: exp.currency,
-      };
-      entry.netMinor += exp.theyOweYouRemainingMinor - exp.youOweRemainingMinor;
-      map.set(gid, entry);
-    }
-    return Array.from(map.values());
-  }, [data?.expenses]);
+    return (data?.sharedGroups ?? [])
+      .filter((g) => g.netMinor !== 0 || (g.simplifiedNetMinor ?? 0) !== 0 || !g.isDirect)
+      .map((g) => ({
+        id: g.id,
+        name: g.isDirect ? '1-on-1 Expenses' : g.name,
+        isDirect: g.isDirect,
+        netMinor: g.netMinor,
+        simplifiedNetMinor: g.simplifiedNetMinor ?? 0,
+        currency: g.defaultCurrency,
+      }));
+  }, [data?.sharedGroups]);
 
   if (isLoading || !data) {
     return (
@@ -239,6 +290,15 @@ export default function FriendDetailPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            {allTheyOweIds.length > 0 && selectedIds.length === 0 && (
+              <Button
+                variant="outline"
+                disabled={sendReminder.isPending}
+                onClick={() => sendReminder.mutate(allTheyOweIds)}
+              >
+                <Bell className="w-4 h-4" /> Remind All ({allTheyOweIds.length})
+              </Button>
+            )}
             {allOwedIds.length > 0 && selectedIds.length === 0 && (
               <Button
                 variant="outline"
@@ -250,9 +310,18 @@ export default function FriendDetailPage() {
                 <Layers className="w-4 h-4" /> Settle All Owed
               </Button>
             )}
-            {selectedIds.length > 0 && (
+            {selectedTheyOweIds.length > 0 && (
+              <Button
+                variant="outline"
+                disabled={sendReminder.isPending}
+                onClick={() => sendReminder.mutate(selectedTheyOweIds)}
+              >
+                <Bell className="w-4 h-4" /> Send Reminder ({selectedTheyOweIds.length})
+              </Button>
+            )}
+            {selectedOwedByMeIds.length > 0 && (
               <Button variant="success" onClick={() => setCollectiveOpen(true)}>
-                <Layers className="w-4 h-4" /> Settle Selected ({selectedIds.length})
+                <Layers className="w-4 h-4" /> Settle Selected ({selectedOwedByMeIds.length})
               </Button>
             )}
             <Button onClick={() => setAddOpen(true)}>
@@ -297,9 +366,10 @@ export default function FriendDetailPage() {
         {breakdownBySource.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {breakdownBySource.map((src, i) => (
-              <div
+              <Link
                 key={i}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs flex items-center gap-2"
+                href={`/groups/${src.id}`}
+                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs flex items-center gap-2 hover:border-indigo-400 transition"
               >
                 <span className="font-medium text-slate-600 dark:text-slate-300">{src.name}:</span>
                 <span
@@ -312,10 +382,15 @@ export default function FriendDetailPage() {
                   }`}
                 >
                   {src.netMinor === 0
-                    ? 'Settled'
+                    ? 'Direct ₹0'
                     : formatCurrency(src.netMinor, src.currency, true)}
                 </span>
-              </div>
+                {src.simplifiedNetMinor !== 0 && src.simplifiedNetMinor !== src.netMinor && (
+                  <span className="text-[11px] text-indigo-600 dark:text-indigo-400">
+                    (Group Plan: {formatCurrency(src.simplifiedNetMinor, src.currency, true)})
+                  </span>
+                )}
+              </Link>
             ))}
           </div>
         )}
@@ -347,28 +422,44 @@ export default function FriendDetailPage() {
         {/* Expenses List */}
         {tab === 'expenses' && (
           <div className="space-y-3">
-            {allOwedIds.length > 0 && (
+            {allSelectableIds.length > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-100/80 dark:bg-slate-800/50 text-xs">
                 <label className="flex items-center gap-2 font-medium cursor-pointer">
                   <input
                     type="checkbox"
-                    checked={selectedIds.length === allOwedIds.length && allOwedIds.length > 0}
-                    onChange={(e) => setSelectedIds(e.target.checked ? allOwedIds : [])}
+                    checked={
+                      selectedIds.length === allSelectableIds.length && allSelectableIds.length > 0
+                    }
+                    onChange={(e) => setSelectedIds(e.target.checked ? allSelectableIds : [])}
                   />
-                  Select all owed expenses ({allOwedIds.length})
+                  Select all unsettled expenses ({allSelectableIds.length})
                 </label>
                 {selectedIds.length > 0 && (
-                  <div className="flex items-center gap-3">
-                    <span className="font-semibold text-indigo-600 dark:text-indigo-400">
-                      Selected: {selectedIds.length} &bull;{' '}
-                      {formatCurrency(
-                        selectedTotalMinor,
-                        selectedExpenses[0]?.currency ?? data.currency
-                      )}
-                    </span>
-                    <Button size="sm" variant="success" onClick={() => setCollectiveOpen(true)}>
-                      Settle Selected
-                    </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {selectedOwedByMeIds.length > 0 && (
+                      <>
+                        <span className="font-semibold text-indigo-600 dark:text-indigo-400">
+                          Owed: {selectedOwedByMeIds.length} &bull;{' '}
+                          {formatCurrency(
+                            selectedTotalMinor,
+                            selectedExpenses[0]?.currency ?? data.currency
+                          )}
+                        </span>
+                        <Button size="sm" variant="success" onClick={() => setCollectiveOpen(true)}>
+                          Settle Selected
+                        </Button>
+                      </>
+                    )}
+                    {selectedTheyOweIds.length > 0 && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={sendReminder.isPending}
+                        onClick={() => sendReminder.mutate(selectedTheyOweIds)}
+                      >
+                        <Bell className="w-3.5 h-3.5" /> Send Reminder ({selectedTheyOweIds.length})
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>
@@ -380,7 +471,7 @@ export default function FriendDetailPage() {
               </Card>
             ) : (
               data.expenses.map((exp) => {
-                const canSelect = exp.youOweMinor > 0;
+                const canSelect = exp.youOweMinor > 0 || exp.theyOweYouMinor > 0;
                 const checked = selectedIds.includes(exp._id);
                 return (
                   <Card
@@ -463,6 +554,16 @@ export default function FriendDetailPage() {
                           }}
                         >
                           Settle / Partial
+                        </Button>
+                      )}
+                      {exp.theyOweYouMinor > 0 && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={sendReminder.isPending}
+                          onClick={() => sendReminder.mutate([exp._id])}
+                        >
+                          <Bell className="w-3.5 h-3.5" /> Remind
                         </Button>
                       )}
                     </div>

@@ -1,4 +1,6 @@
 import { connectDB } from '@/lib/db/connection';
+
+export const dynamic = 'force-dynamic';
 import { handleApiError, notFound, ok } from '@/lib/api/response';
 import { requireUser } from '@/lib/auth/middleware';
 import { convertMinorAmount } from '@/lib/currency';
@@ -8,7 +10,11 @@ import { GroupMember } from '@/models/GroupMember';
 import { Expense } from '@/models/Expense';
 import { ExpenseSettlementAllocation } from '@/models/ExpenseSettlementAllocation';
 import { SettlementTransaction } from '@/models/SettlementTransaction';
-import { computeExpensePairwiseDebts } from '@/services/balance.service';
+import {
+  computeExpensePairwiseDebts,
+  computeGroupNetBalances,
+  simplifyDebts,
+} from '@/services/balance.service';
 
 export async function GET(
   _request: Request,
@@ -56,16 +62,14 @@ export async function GET(
       .map((m) => m.groupId)
       .filter((gid) => friendGroupSet.has(gid.toString()));
 
-    const [groups, expenses, allocations, settlements] = await Promise.all([
-      Group.find({ _id: { $in: sharedGroupIds }, archived: false }).lean(),
+    const groups = await Group.find({ _id: { $in: sharedGroupIds }, archived: false }).lean();
+    const activeGroupIds = groups.map((g) => g._id);
+
+    const [allGroupExpenses, allocations, settlements] = await Promise.all([
       Expense.find({
-        groupId: { $in: sharedGroupIds },
+        groupId: { $in: activeGroupIds },
         status: 'active',
         approvalStatus: { $ne: 'pending_acceptance' },
-        $or: [
-          { 'payerAllocations.userId': { $in: [user._id, friendId] } },
-          { 'participantAllocations.userId': { $in: [user._id, friendId] } },
-        ],
       })
         .sort({ expenseDate: -1, createdAt: -1 })
         .populate('groupId', 'name isDirect defaultCurrency')
@@ -74,11 +78,11 @@ export async function GET(
         .populate('participantAllocations.userId', 'name username')
         .lean(),
       ExpenseSettlementAllocation.find({
-        groupId: { $in: sharedGroupIds },
+        groupId: { $in: activeGroupIds },
         status: { $in: ['confirmed', 'pending'] },
       }).lean(),
       SettlementTransaction.find({
-        groupId: { $in: sharedGroupIds },
+        groupId: { $in: activeGroupIds },
         $or: [
           { payerId: user._id, recipientId: friendId },
           { payerId: friendId, recipientId: user._id },
@@ -92,11 +96,13 @@ export async function GET(
         .lean(),
     ]);
 
+    const confirmedAllocations = allocations.filter((a) => a.status === 'confirmed');
     const preferredCurrency = user.preferredCurrency;
     let totalYouOweMinor = 0;
     let totalTheyOweYouMinor = 0;
 
-    const sharedExpenses = expenses
+    // Pairwise per-expense debts between user and friend (restored)
+    const sharedExpenses = allGroupExpenses
       .map((exp) => {
         const debts = computeExpensePairwiseDebts(exp, allocations);
         const youOweDebt = debts.find(
@@ -111,21 +117,19 @@ export async function GET(
         }
 
         if (youOweDebt && youOweDebt.remainingMinor > 0) {
-          const { convertedMinor } = convertMinorAmount(
+          totalYouOweMinor += convertMinorAmount(
             youOweDebt.remainingMinor,
             exp.currency,
             preferredCurrency
-          );
-          totalYouOweMinor += convertedMinor;
+          ).convertedMinor;
         }
 
         if (theyOweDebt && theyOweDebt.remainingMinor > 0) {
-          const { convertedMinor } = convertMinorAmount(
+          totalTheyOweYouMinor += convertMinorAmount(
             theyOweDebt.remainingMinor,
             exp.currency,
             preferredCurrency
-          );
-          totalTheyOweYouMinor += convertedMinor;
+          ).convertedMinor;
         }
 
         return {
@@ -137,6 +141,49 @@ export async function GET(
         };
       })
       .filter((e): e is NonNullable<typeof e> => e !== null);
+
+    // Also include group-level simplified transfers so any indirect group debt is visible
+    const groupBreakdown = groups.map((g) => {
+      const gid = g._id.toString();
+      const gExps = allGroupExpenses.filter((e) => {
+        const egid =
+          typeof e.groupId === 'object' && '_id' in e.groupId
+            ? (e.groupId as { _id: { toString(): string } })._id.toString()
+            : String(e.groupId);
+        return egid === gid;
+      });
+      const gAllocs = confirmedAllocations.filter((a) => a.groupId.toString() === gid);
+      const netMap = computeGroupNetBalances(gExps, gAllocs, g.defaultCurrency);
+      const transfers = simplifyDebts(netMap, g.defaultCurrency);
+
+      let simplifiedNetMinor = 0;
+      for (const t of transfers) {
+        if (t.fromUserId === myId && t.toUserId === friendId) {
+          simplifiedNetMinor -= t.amountMinor;
+        } else if (t.fromUserId === friendId && t.toUserId === myId) {
+          simplifiedNetMinor += t.amountMinor;
+        }
+      }
+
+      const pairwiseNetMinor = sharedExpenses
+        .filter((e) => {
+          const egid =
+            typeof e.groupId === 'object' && '_id' in e.groupId
+              ? (e.groupId as { _id: { toString(): string } })._id.toString()
+              : String(e.groupId);
+          return egid === gid;
+        })
+        .reduce((s, e) => s + (e.theyOweYouRemainingMinor - e.youOweRemainingMinor), 0);
+
+      return {
+        id: gid,
+        name: g.name,
+        isDirect: Boolean(g.isDirect),
+        defaultCurrency: g.defaultCurrency,
+        netMinor: pairwiseNetMinor,
+        simplifiedNetMinor,
+      };
+    });
 
     return ok({
       friendshipId: friendship._id.toString(),
@@ -154,12 +201,7 @@ export async function GET(
         totalTheyOweYouMinor,
         netBalanceMinor: totalTheyOweYouMinor - totalYouOweMinor,
       },
-      sharedGroups: groups.map((g) => ({
-        id: g._id.toString(),
-        name: g.name,
-        isDirect: Boolean(g.isDirect),
-        defaultCurrency: g.defaultCurrency,
-      })),
+      sharedGroups: groupBreakdown,
       expenses: sharedExpenses,
       settlements,
     });

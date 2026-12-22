@@ -2,6 +2,58 @@ import mongoose from 'mongoose';
 import { Notification, type INotification } from '@/models/Notification';
 import { Activity } from '@/models/Activity';
 import { AuditLog } from '@/models/AuditLog';
+import { sendPushToUser } from '@/lib/push';
+import { emitRealtimeEvent } from '@/lib/realtime/bus';
+
+function resolveNotificationUrl(input: {
+  type: INotification['type'];
+  entityType?: string;
+  entityId?: string | mongoose.Types.ObjectId;
+  groupId?: string | mongoose.Types.ObjectId;
+}): string {
+  switch (input.type) {
+    case 'group_invitation':
+      return '/groups';
+    case 'friend_request':
+    case 'direct_expense_request':
+      return '/friends';
+    case 'friend_accepted':
+    case 'direct_expense_accepted':
+      return input.entityId ? `/friends/${input.entityId.toString()}` : '/friends';
+    case 'expense_created':
+    case 'expense_edited':
+    case 'comment_mention':
+      if (input.entityType === 'expense' && input.entityId) {
+        return `/expenses/${input.entityId.toString()}`;
+      }
+      return input.groupId ? `/groups/${input.groupId.toString()}` : '/expenses';
+    case 'partial_payment':
+    case 'combined_settlement':
+    case 'payment_confirmed':
+    case 'payment_disputed':
+    case 'settlement_suggested':
+    case 'expense_settled':
+      return input.groupId ? `/groups/${input.groupId.toString()}?tab=settlements` : '/settlements';
+    case 'member_added':
+    case 'invitation_accepted':
+    case 'expense_deleted':
+      return input.groupId ? `/groups/${input.groupId.toString()}` : '/groups';
+    case 'budget_exceeded':
+      return '/budgets';
+    case 'recurring_reminder':
+      return '/recurring';
+    case 'payment_reminder':
+      if (input.entityType === 'friendship' && input.entityId) {
+        return `/friends/${input.entityId.toString()}`;
+      }
+      if (input.entityType === 'expense' && input.entityId) {
+        return `/expenses/${input.entityId.toString()}`;
+      }
+      return input.groupId ? `/groups/${input.groupId.toString()}` : '/friends';
+    default:
+      return '/dashboard';
+  }
+}
 
 export async function createNotification(input: {
   userId: string | mongoose.Types.ObjectId;
@@ -12,7 +64,7 @@ export async function createNotification(input: {
   entityId?: string | mongoose.Types.ObjectId;
   groupId?: string | mongoose.Types.ObjectId;
 }) {
-  return Notification.create({
+  const notif = await Notification.create({
     userId: input.userId,
     type: input.type,
     title: input.title,
@@ -21,6 +73,22 @@ export async function createNotification(input: {
     entityId: input.entityId,
     groupId: input.groupId,
   });
+
+  // Emit real-time SSE sync event
+  emitRealtimeEvent([input.userId.toString()], {
+    type: input.type,
+    groupId: input.groupId?.toString(),
+    entityId: input.entityId?.toString(),
+  });
+
+  // Fire-and-forget Web Push notification (non-blocking)
+  void sendPushToUser(input.userId.toString(), {
+    title: input.title,
+    body: input.message,
+    url: resolveNotificationUrl(input),
+  }).catch(() => {});
+
+  return notif;
 }
 
 export async function logActivity(input: {
