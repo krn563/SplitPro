@@ -2,12 +2,14 @@ import { z } from 'zod';
 import { connectDB } from '@/lib/db/connection';
 import { badRequest, conflict, created, handleApiError, notFound, ok } from '@/lib/api/response';
 import { requireUser } from '@/lib/auth/middleware';
+import { convertMinorAmount } from '@/lib/currency';
 import { Friendship } from '@/models/Friendship';
+import { GroupMember } from '@/models/GroupMember';
 import { User } from '@/models/User';
 import { Expense } from '@/models/Expense';
 import { ExpenseSettlementAllocation } from '@/models/ExpenseSettlementAllocation';
 import { Group } from '@/models/Group';
-import { computeGroupNetBalances } from '@/services/balance.service';
+import { computeExpensePairwiseDebts } from '@/services/balance.service';
 import { createNotification } from '@/services/notification.service';
 
 const addFriendSchema = z.object({
@@ -30,18 +32,39 @@ export async function GET() {
       .lean();
 
     const accepted = friendships.filter((f) => f.status === 'accepted' && f.directGroupId);
-    const directGroupIds = accepted.map((f) => f.directGroupId!);
+    const friendIds = accepted.map((f) => {
+      const reqId = (f.requesterId as unknown as { _id: { toString(): string } })._id.toString();
+      const recId = (f.recipientId as unknown as { _id: { toString(): string } })._id.toString();
+      return reqId === myId ? recId : reqId;
+    });
 
-    const [directGroups, expenses, allocations] = await Promise.all([
-      Group.find({ _id: { $in: directGroupIds } }).lean(),
-      Expense.find({ groupId: { $in: directGroupIds }, status: 'active' }).lean(),
-      ExpenseSettlementAllocation.find({
-        groupId: { $in: directGroupIds },
-        status: 'confirmed',
-      }).lean(),
+    const [myMemberships, friendMemberships] = await Promise.all([
+      GroupMember.find({ userId: user._id, status: 'active' }).lean(),
+      GroupMember.find({ userId: { $in: friendIds }, status: 'active' }).lean(),
     ]);
 
-    const groupMap = new Map(directGroups.map((g) => [g._id.toString(), g]));
+    const myGroupSet = new Set(myMemberships.map((m) => m.groupId.toString()));
+    const sharedGroupIdsSet = new Set<string>();
+    const groupsByFriend = new Map<string, Set<string>>();
+
+    for (const fm of friendMemberships) {
+      const gid = fm.groupId.toString();
+      if (!myGroupSet.has(gid)) continue;
+      sharedGroupIdsSet.add(gid);
+      const fid = fm.userId.toString();
+      const set = groupsByFriend.get(fid) ?? new Set<string>();
+      set.add(gid);
+      groupsByFriend.set(fid, set);
+    }
+
+    const allSharedGroupIds = Array.from(sharedGroupIdsSet);
+    const [expenses, allocations] = await Promise.all([
+      Expense.find({ groupId: { $in: allSharedGroupIds }, status: 'active' }).lean(),
+      ExpenseSettlementAllocation.find({
+        groupId: { $in: allSharedGroupIds },
+        status: { $in: ['confirmed', 'pending'] },
+      }).lean(),
+    ]);
 
     const friends = accepted.map((f) => {
       const reqUser = f.requesterId as unknown as {
@@ -54,22 +77,37 @@ export async function GET() {
       };
       const recUser = f.recipientId as unknown as typeof reqUser;
       const friendUser = reqUser._id.toString() === myId ? recUser : reqUser;
-      const gid = f.directGroupId!.toString();
-      const group = groupMap.get(gid);
-      const currency = group?.defaultCurrency ?? user.preferredCurrency;
+      const fid = friendUser._id.toString();
+      const sharedSet = groupsByFriend.get(fid) ?? new Set<string>();
+      const currency = user.preferredCurrency;
 
-      const gExpenses = expenses.filter((e) => e.groupId.toString() === gid);
-      const gAllocations = allocations.filter((a) => a.groupId.toString() === gid);
-      const netMap = computeGroupNetBalances(gExpenses, gAllocations, currency);
+      let youOwe = 0;
+      let theyOweYou = 0;
+      let sharedCount = 0;
+
+      for (const exp of expenses) {
+        if (!sharedSet.has(exp.groupId.toString())) continue;
+        const debts = computeExpensePairwiseDebts(exp, allocations);
+        const dYou = debts.find((d) => d.debtorId === myId && d.creditorId === fid);
+        const dThey = debts.find((d) => d.debtorId === fid && d.creditorId === myId);
+        if (dYou || dThey) sharedCount += 1;
+
+        if (dYou && dYou.remainingMinor > 0) {
+          youOwe += convertMinorAmount(dYou.remainingMinor, exp.currency, currency).convertedMinor;
+        }
+        if (dThey && dThey.remainingMinor > 0) {
+          theyOweYou += convertMinorAmount(dThey.remainingMinor, exp.currency, currency).convertedMinor;
+        }
+      }
 
       return {
         friendshipId: f._id.toString(),
-        directGroupId: gid,
+        directGroupId: f.directGroupId!.toString(),
         currency,
-        myBalanceMinor: netMap.get(myId) ?? 0,
-        expenseCount: gExpenses.length,
+        myBalanceMinor: theyOweYou - youOwe,
+        expenseCount: sharedCount,
         friend: {
-          id: friendUser._id.toString(),
+          id: fid,
           name: friendUser.name,
           username: friendUser.username,
           email: friendUser.email,

@@ -7,13 +7,13 @@ import { User } from '@/models/User';
 import { Session } from '@/models/Session';
 
 const resetSchema = z.object({
-  token: z.string().min(10),
+  token: z.string().trim().min(10, 'Invalid reset token'),
   newPassword: z
     .string()
-    .min(8)
-    .regex(/[A-Z]/)
-    .regex(/[a-z]/)
-    .regex(/[0-9]/),
+    .min(8, 'Password must be at least 8 characters')
+    .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
+    .regex(/[a-z]/, 'Password must contain at least one lowercase letter')
+    .regex(/[0-9]/, 'Password must contain at least one number'),
 });
 
 export async function POST(request: Request) {
@@ -29,7 +29,11 @@ export async function POST(request: Request) {
     });
 
     if (!tokenDoc) {
-      return badRequest('Invalid or expired password reset token', undefined, 'INVALID_TOKEN');
+      return badRequest(
+        'Invalid or expired password reset token. Please request a new one.',
+        undefined,
+        'INVALID_TOKEN'
+      );
     }
 
     const passwordHash = await hashPassword(newPassword);

@@ -11,6 +11,7 @@ import {
   Layers,
   Link2,
   LogOut,
+  Pencil,
   Plus,
   Sparkles,
   Trash2,
@@ -101,7 +102,8 @@ export default function GroupDetailPage() {
   const [memberIdentifier, setMemberIdentifier] = useState('');
   const [shareInviteUrl, setShareInviteUrl] = useState('');
 
-  // Add Expense state
+  // Add / Edit Expense state
+  const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
   const [expTitle, setExpTitle] = useState('');
   const [expAmountMajor, setExpAmountMajor] = useState('');
   const [expCategory, setExpCategory] = useState('Food');
@@ -323,6 +325,13 @@ export default function GroupDetailPage() {
         payload.shares = map;
       }
 
+      if (editingExpenseId) {
+        return apiFetch(`/api/expenses/${editingExpenseId}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+      }
+
       return apiFetch('/api/expenses', {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -331,12 +340,13 @@ export default function GroupDetailPage() {
     onSuccess: () => {
       invalidateAll();
       setAddExpenseOpen(false);
+      setEditingExpenseId(null);
       setExpTitle('');
       setExpAmountMajor('');
       setMultiPayers({});
       setPayerMode('single');
       setCustomValues({});
-      toast('Expense added!', 'success');
+      toast(editingExpenseId ? 'Expense updated!' : 'Expense added!', 'success');
     },
     onError: (err: Error) => toast(err.message, 'error'),
   });
@@ -484,6 +494,12 @@ export default function GroupDetailPage() {
             )}
             <Button
               onClick={() => {
+                setEditingExpenseId(null);
+                setExpTitle('');
+                setExpAmountMajor('');
+                setPayerMode('single');
+                setMultiPayers({});
+                setCustomValues({});
                 setExpPayerId(user?.id ?? members[0]?.userId._id ?? '');
                 setExpParticipants(members.map((m) => m.userId._id));
                 setAddExpenseOpen(true);
@@ -618,6 +634,47 @@ export default function GroupDetailPage() {
                           Settle / Partial
                         </Button>
                       )}
+                      <button
+                        type="button"
+                        disabled={exp.settlementStatus !== 'unpaid'}
+                        onClick={() => {
+                          setEditingExpenseId(exp._id);
+                          setExpTitle(exp.title);
+                          setExpAmountMajor(String(toMajorUnits(exp.totalAmountMinor, exp.currency)));
+                          setExpCategory(exp.categoryName);
+                          setExpSplitType(exp.splitType);
+                          setExpParticipants(exp.participantAllocations.map((p) => p.userId._id));
+                          if (exp.payerAllocations.length > 1) {
+                            setPayerMode('multiple');
+                            const mp: Record<string, string> = {};
+                            exp.payerAllocations.forEach((p) => {
+                              mp[p.userId._id] = String(toMajorUnits(p.amountMinor, exp.currency));
+                            });
+                            setMultiPayers(mp);
+                          } else {
+                            setPayerMode('single');
+                            setExpPayerId(exp.payerAllocations[0]?.userId._id ?? '');
+                            setMultiPayers({});
+                          }
+                          const cv: Record<string, string> = {};
+                          exp.participantAllocations.forEach((p) => {
+                            if (exp.splitType === 'unequal' || exp.splitType === 'exact') {
+                              cv[p.userId._id] = String(toMajorUnits(p.amountMinor, exp.currency));
+                            }
+                          });
+                          setCustomValues(cv);
+                          setAddExpenseOpen(true);
+                        }}
+                        className="p-2 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition cursor-pointer disabled:opacity-30 disabled:pointer-events-none"
+                        title={
+                          exp.settlementStatus !== 'unpaid'
+                            ? 'Editing disabled after partial or full settlement'
+                            : 'Edit expense'
+                        }
+                        aria-label={`Edit ${exp.title}`}
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
                       {exp.createdBy?._id === user?.id && (
                         <button
                           onClick={() => setDeleteExpenseTarget(exp)}
@@ -974,11 +1031,14 @@ export default function GroupDetailPage() {
         )}
       </Modal>
 
-      {/* Add Expense Modal */}
+      {/* Add / Edit Expense Modal */}
       <Modal
         open={addExpenseOpen}
-        onClose={() => setAddExpenseOpen(false)}
-        title="Add Shared Expense"
+        onClose={() => {
+          setAddExpenseOpen(false);
+          setEditingExpenseId(null);
+        }}
+        title={editingExpenseId ? 'Edit Shared Expense' : 'Add Shared Expense'}
         maxWidth="max-w-xl"
       >
         <form

@@ -81,10 +81,18 @@ export async function PATCH(
 
     await requireGroupMembership(expense.groupId.toString(), user._id.toString());
 
-    const confirmedCount = await ExpenseSettlementAllocation.countDocuments({
+    const settlementCount = await ExpenseSettlementAllocation.countDocuments({
       expenseId: expense._id,
       status: { $in: ['confirmed', 'pending'] },
     });
+
+    if (settlementCount > 0 || expense.settlementStatus !== 'unpaid') {
+      return badRequest(
+        'Editing is disabled after a partial or complete settlement has been recorded.',
+        undefined,
+        'EXPENSE_HAS_SETTLEMENTS'
+      );
+    }
 
     const input = updateExpenseSchema.parse(await request.json());
 
@@ -93,14 +101,6 @@ export async function PATCH(
       input.payerAllocations !== undefined ||
       input.participantIds !== undefined ||
       input.splitType !== undefined;
-
-    if (isFinancialEdit && confirmedCount > 0) {
-      return badRequest(
-        'Cannot modify amounts or splits after settlements have been recorded. Cancel pending settlements first.',
-        undefined,
-        'EXPENSE_HAS_SETTLEMENTS'
-      );
-    }
 
     const prevAmount = expense.totalAmountMinor;
     const prevPayers = expense.payerAllocations.map((p) => ({

@@ -197,9 +197,9 @@ export default function FriendsPage() {
                   </p>
                 </div>
 
-                <Link href={`/groups/${f.directGroupId}`}>
+                <Link href={`/friends/${f.friendshipId}`}>
                   <Button variant="outline" className="w-full">
-                    Open 1-on-1 Expenses <ArrowRight className="w-4 h-4" />
+                    View All Expenses &amp; Settle <ArrowRight className="w-4 h-4" />
                   </Button>
                 </Link>
               </Card>
