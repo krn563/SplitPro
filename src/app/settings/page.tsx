@@ -55,10 +55,23 @@ export default function SettingsPage() {
       }
       const reg = await navigator.serviceWorker.ready;
       const keyBytes = urlBase64ToUint8Array(pushStatus.vapidPublicKey);
-      const sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: keyBytes.buffer as ArrayBuffer,
-      });
+      let sub: PushSubscription;
+      try {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: keyBytes.buffer as ArrayBuffer,
+        });
+      } catch {
+        // Clear stale subscription (e.g., from a previous VAPID key) and retry
+        const existing = await reg.pushManager.getSubscription();
+        if (existing) {
+          await existing.unsubscribe();
+        }
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: keyBytes.buffer as ArrayBuffer,
+        });
+      }
       const json = sub.toJSON();
       await apiFetch('/api/push/subscribe', {
         method: 'POST',
@@ -102,15 +115,18 @@ export default function SettingsPage() {
   async function sendTestPush() {
     setPushBusy(true);
     try {
-      const res = await apiFetch<{ sent: number }>('/api/push/subscribe', {
-        method: 'POST',
-        body: JSON.stringify({ test: true }),
-      });
+      const res = await apiFetch<{ sent: number; deviceCount?: number; error?: string }>(
+        '/api/push/subscribe',
+        {
+          method: 'POST',
+          body: JSON.stringify({ test: true }),
+        }
+      );
       toast(
         res.sent > 0
           ? `Test notification sent to ${res.sent} device(s)!`
-          : 'No active push devices found',
-        res.sent > 0 ? 'success' : 'info'
+          : res.error || 'No active push devices found',
+        res.sent > 0 ? 'success' : 'error'
       );
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Failed to send test push', 'error');
