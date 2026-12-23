@@ -144,16 +144,24 @@ export default function FriendDetailPage() {
 
   const sendReminder = useMutation({
     mutationFn: (expenseIds: string[]) =>
-      apiFetch<{ sentCount: number }>('/api/reminders/send', {
-        method: 'POST',
-        body: JSON.stringify({
-          expenseIds,
-          friendId: data?.friend.id,
-          friendshipId,
-        }),
-      }),
-    onSuccess: () => {
-      toast(`Reminder sent to ${data?.friend.name ?? 'friend'}!`, 'success');
+      apiFetch<{ sentCount: number; pushSentCount?: number; pushErrors?: string[] }>(
+        '/api/reminders/send',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            expenseIds,
+            friendId: data?.friend.id,
+            friendshipId,
+          }),
+        }
+      ),
+    onSuccess: (res) => {
+      if ((res.pushSentCount ?? 0) > 0) {
+        toast(`Reminder & push notification sent to ${data?.friend.name ?? 'friend'}!`, 'success');
+      } else {
+        const reason = res.pushErrors?.[0] || 'recipient has not enabled push notifications in Settings';
+        toast(`In-app reminder sent (no push: ${reason})`, 'info');
+      }
       setSelectedIds([]);
     },
     onError: (err: Error) => toast(err.message, 'error'),

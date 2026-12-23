@@ -1,6 +1,20 @@
-import webpush from 'web-push';
+import type webpushTypes from 'web-push';
+import * as webpushNamespace from 'web-push';
 import { connectDB } from '@/lib/db/connection';
 import { PushSubscription } from '@/models/PushSubscription';
+
+type WebPushModule = typeof webpushTypes;
+
+function getWebPush(): WebPushModule {
+  const ns = webpushNamespace as unknown as WebPushModule & { default?: WebPushModule };
+  if (typeof ns?.setVapidDetails === 'function') {
+    return ns;
+  }
+  if (typeof ns?.default?.setVapidDetails === 'function') {
+    return ns.default;
+  }
+  throw new Error('web-push module did not expose setVapidDetails');
+}
 
 let configured = false;
 
@@ -27,7 +41,8 @@ function ensureVapidConfigured(): { ok: boolean; error?: string } {
 
   if (!configured) {
     try {
-      webpush.setVapidDetails(subject, publicKey, privateKey);
+      const wp = getWebPush();
+      wp.setVapidDetails(subject, publicKey, privateKey);
       configured = true;
     } catch (err) {
       return {
@@ -61,6 +76,7 @@ export async function sendPushToUserDetailed(
     return { sent: 0, deviceCount: 0, error: 'No push-subscribed devices found for this user' };
   }
 
+  const wp = getWebPush();
   let sentCount = 0;
   let lastError: string | undefined;
   const body = JSON.stringify({
@@ -72,7 +88,7 @@ export async function sendPushToUserDetailed(
   await Promise.all(
     subscriptions.map(async (sub) => {
       try {
-        await webpush.sendNotification(
+        await wp.sendNotification(
           {
             endpoint: sub.endpoint,
             keys: {

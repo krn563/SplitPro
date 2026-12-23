@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 import { Notification, type INotification } from '@/models/Notification';
 import { Activity } from '@/models/Activity';
 import { AuditLog } from '@/models/AuditLog';
-import { sendPushToUser } from '@/lib/push';
+import { sendPushToUserDetailed, type PushSendResult } from '@/lib/push';
 import { emitRealtimeEvent } from '@/lib/realtime/bus';
 
 function resolveNotificationUrl(input: {
@@ -55,7 +55,7 @@ function resolveNotificationUrl(input: {
   }
 }
 
-export async function createNotification(input: {
+export async function createNotificationWithStatus(input: {
   userId: string | mongoose.Types.ObjectId;
   type: INotification['type'];
   title: string;
@@ -63,7 +63,7 @@ export async function createNotification(input: {
   entityType?: string;
   entityId?: string | mongoose.Types.ObjectId;
   groupId?: string | mongoose.Types.ObjectId;
-}) {
+}): Promise<{ notification: INotification; push: PushSendResult }> {
   const notif = await Notification.create({
     userId: input.userId,
     type: input.type,
@@ -82,17 +82,35 @@ export async function createNotification(input: {
   });
 
   // Await Web Push delivery so serverless functions (e.g., Netlify) don't terminate before it sends
+  let push: PushSendResult = { sent: 0, deviceCount: 0 };
   try {
-    await sendPushToUser(input.userId.toString(), {
+    push = await sendPushToUserDetailed(input.userId.toString(), {
       title: input.title,
       body: input.message,
       url: resolveNotificationUrl(input),
     });
-  } catch {
-    // Non-fatal: in-app notification is already saved
+  } catch (err) {
+    push = {
+      sent: 0,
+      deviceCount: 0,
+      error: err instanceof Error ? err.message : 'Push delivery failed',
+    };
   }
 
-  return notif;
+  return { notification: notif, push };
+}
+
+export async function createNotification(input: {
+  userId: string | mongoose.Types.ObjectId;
+  type: INotification['type'];
+  title: string;
+  message: string;
+  entityType?: string;
+  entityId?: string | mongoose.Types.ObjectId;
+  groupId?: string | mongoose.Types.ObjectId;
+}) {
+  const { notification } = await createNotificationWithStatus(input);
+  return notification;
 }
 
 export async function logActivity(input: {

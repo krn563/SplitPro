@@ -103,15 +103,23 @@ export default function ExpenseDetailPage() {
 
   const sendReminder = useMutation({
     mutationFn: () =>
-      apiFetch<{ sentCount: number }>('/api/reminders/send', {
-        method: 'POST',
-        body: JSON.stringify({ expenseIds: [expenseId] }),
-      }),
+      apiFetch<{ sentCount: number; pushSentCount?: number; pushErrors?: string[] }>(
+        '/api/reminders/send',
+        {
+          method: 'POST',
+          body: JSON.stringify({ expenseIds: [expenseId] }),
+        }
+      ),
     onSuccess: (res) => {
-      toast(
-        `Payment reminder sent to ${res.sentCount} ${res.sentCount === 1 ? 'person' : 'people'}!`,
-        'success'
-      );
+      if ((res.pushSentCount ?? 0) > 0) {
+        toast(
+          `Reminder & push sent (${res.pushSentCount} device${res.pushSentCount === 1 ? '' : 's'})!`,
+          'success'
+        );
+      } else {
+        const reason = res.pushErrors?.[0] || 'recipients have not enabled push notifications in Settings';
+        toast(`In-app reminder sent (no push: ${reason})`, 'info');
+      }
     },
     onError: (err: Error) => toast(err.message, 'error'),
   });

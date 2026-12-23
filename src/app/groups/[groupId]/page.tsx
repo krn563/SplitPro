@@ -555,15 +555,23 @@ export default function GroupDetailPage() {
 
   const sendReminder = useMutation({
     mutationFn: (expenseIds: string[]) =>
-      apiFetch<{ sentCount: number }>('/api/reminders/send', {
-        method: 'POST',
-        body: JSON.stringify({ expenseIds }),
-      }),
+      apiFetch<{ sentCount: number; pushSentCount?: number; pushErrors?: string[] }>(
+        '/api/reminders/send',
+        {
+          method: 'POST',
+          body: JSON.stringify({ expenseIds }),
+        }
+      ),
     onSuccess: (res) => {
-      toast(
-        `Reminder sent to ${res.sentCount} ${res.sentCount === 1 ? 'member' : 'members'}!`,
-        'success'
-      );
+      if ((res.pushSentCount ?? 0) > 0) {
+        toast(
+          `Reminder & push sent (${res.pushSentCount} device${res.pushSentCount === 1 ? '' : 's'})!`,
+          'success'
+        );
+      } else {
+        const reason = res.pushErrors?.[0] || 'recipients have not enabled push notifications in Settings';
+        toast(`In-app reminder sent (no push: ${reason})`, 'info');
+      }
       setMultiSelectedIds([]);
     },
     onError: (err: Error) => toast(err.message, 'error'),

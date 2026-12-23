@@ -7,7 +7,7 @@ import { Expense } from '@/models/Expense';
 import { ExpenseSettlementAllocation } from '@/models/ExpenseSettlementAllocation';
 import { GroupMember } from '@/models/GroupMember';
 import { computeExpensePairwiseDebts } from '@/services/balance.service';
-import { createNotification } from '@/services/notification.service';
+import { createNotificationWithStatus } from '@/services/notification.service';
 import type { CurrencyCode } from '@/types';
 
 const sendReminderSchema = z.object({
@@ -103,6 +103,8 @@ export async function POST(request: Request) {
     }
 
     const recipients: string[] = [];
+    let pushSentCount = 0;
+    const pushErrors: string[] = [];
 
     for (const [debtorId, info] of byDebtor.entries()) {
       const amountParts = Array.from(info.amountsByCurrency.entries()).map(([cur, amt]) =>
@@ -127,7 +129,7 @@ export async function POST(request: Request) {
             ? info.primaryExpenseId
             : info.primaryGroupId;
 
-      await createNotification({
+      const { push } = await createNotificationWithStatus({
         userId: debtorId,
         type: 'payment_reminder',
         title: 'Payment Reminder',
@@ -137,11 +139,17 @@ export async function POST(request: Request) {
         groupId: info.primaryGroupId,
       });
 
+      pushSentCount += push.sent;
+      if (push.sent === 0 && push.error) {
+        pushErrors.push(push.error);
+      }
       recipients.push(debtorId);
     }
 
     return ok({
       sentCount: recipients.length,
+      pushSentCount,
+      pushErrors,
       recipients,
     });
   } catch (err) {
