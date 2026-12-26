@@ -8,7 +8,10 @@ import { Expense } from '@/models/Expense';
 import { PersonalExpense } from '@/models/PersonalExpense';
 
 function csvEscape(val: unknown): string {
-  const str = String(val ?? '');
+  let str = String(val ?? '');
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
   if (str.includes(',') || str.includes('"') || str.includes('\n')) {
     return `"${str.replace(/"/g, '""')}"`;
   }

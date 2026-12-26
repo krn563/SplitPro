@@ -18,6 +18,10 @@ const directExpenseSchema = z.object({
   currency: currencyEnum.default('INR'),
   categoryName: z.string().trim().min(1).max(60).default('Food'),
   paidBy: z.enum(['me', 'them']).default('me'),
+  splitType: z.enum(['equal', 'unequal', 'full']).default('equal'),
+  myShareMinor: z.number().int().nonnegative().optional(),
+  themShareMinor: z.number().int().nonnegative().optional(),
+  expenseDate: z.string().optional(),
 });
 
 export async function POST(request: Request) {
@@ -43,6 +47,33 @@ export async function POST(request: Request) {
     const targetId = target._id.toString();
     const payerId = input.paidBy === 'me' ? myId : targetId;
 
+    let actualSplitType: 'equal' | 'unequal' = 'equal';
+    let myShare = 0;
+    let themShare = 0;
+
+    if (input.splitType === 'full') {
+      actualSplitType = 'unequal';
+      if (input.paidBy === 'me') {
+        myShare = 0;
+        themShare = input.totalAmountMinor;
+      } else {
+        myShare = input.totalAmountMinor;
+        themShare = 0;
+      }
+    } else if (input.splitType === 'unequal') {
+      actualSplitType = 'unequal';
+      myShare = input.myShareMinor ?? 0;
+      themShare = input.themShareMinor ?? 0;
+      if (myShare + themShare !== input.totalAmountMinor) {
+        return badRequest('Your share and friend share must equal the total amount');
+      }
+    } else {
+      const half = Math.floor(input.totalAmountMinor / 2);
+      const remainder = input.totalAmountMinor - half * 2;
+      myShare = half + remainder;
+      themShare = half;
+    }
+
     const existingFriendship = await Friendship.findOne({
       $or: [
         { requesterId: user._id, recipientId: target._id },
@@ -62,10 +93,13 @@ export async function POST(request: Request) {
         title: input.title,
         totalAmountMinor: input.totalAmountMinor,
         currency: input.currency,
+        expenseDate: input.expenseDate ? new Date(input.expenseDate) : new Date(),
         categoryName: input.categoryName,
-        splitType: 'equal',
+        splitType: actualSplitType,
         payerAllocations: [{ userId: payerId, amountMinor: input.totalAmountMinor }],
         participantIds: [myId, targetId],
+        unequalAmountsMinor:
+          actualSplitType === 'unequal' ? { [myId]: myShare, [targetId]: themShare } : undefined,
       });
 
       return created({ expense, requiresAcceptance: false });
@@ -104,22 +138,19 @@ export async function POST(request: Request) {
       await existingFriendship.save();
     }
 
-    const half = Math.floor(input.totalAmountMinor / 2);
-    const remainder = input.totalAmountMinor - half * 2;
-
     const expense = await Expense.create({
       title: input.title,
       groupId: directGroupId,
       createdBy: user._id,
-      expenseDate: new Date(),
+      expenseDate: input.expenseDate ? new Date(input.expenseDate) : new Date(),
       totalAmountMinor: input.totalAmountMinor,
       currency: input.currency,
       categoryName: input.categoryName,
-      splitType: 'equal',
+      splitType: actualSplitType,
       payerAllocations: [{ userId: payerId, amountMinor: input.totalAmountMinor }],
       participantAllocations: [
-        { userId: user._id, amountMinor: half + remainder, settledAmountMinor: 0 },
-        { userId: target._id, amountMinor: half, settledAmountMinor: 0 },
+        { userId: user._id, amountMinor: myShare, settledAmountMinor: 0 },
+        { userId: target._id, amountMinor: themShare, settledAmountMinor: 0 },
       ],
       approvalStatus: 'pending_acceptance',
       pendingRecipientId: target._id,

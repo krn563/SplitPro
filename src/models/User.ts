@@ -8,6 +8,7 @@ export interface IUser extends Document {
   email: string;
   passwordHash: string;
   avatar?: string;
+  upiId?: string;
   preferredCurrency: CurrencyCode;
   locale: string;
   timezone: string;
@@ -60,6 +61,7 @@ const UserSchema = new Schema<IUser>(
     },
     passwordHash: { type: String, required: true, select: false },
     avatar: { type: String },
+    upiId: { type: String, trim: true, maxlength: 100 },
     preferredCurrency: { type: String, default: 'INR' },
     locale: { type: String, default: 'en-IN' },
     timezone: { type: String, default: 'Asia/Kolkata' },

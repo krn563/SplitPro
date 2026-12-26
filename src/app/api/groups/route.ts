@@ -35,11 +35,15 @@ export async function GET(request: Request) {
         { $match: { groupId: { $in: groupIds }, status: 'active' } },
         { $group: { _id: '$groupId', count: { $sum: 1 } } },
       ]),
-      Expense.find({ groupId: { $in: groupIds }, status: 'active' }).lean(),
+      Expense.find({ groupId: { $in: groupIds }, status: 'active' })
+        .select('groupId totalAmountMinor currency groupCurrencyAmountMinor payerAllocations participantAllocations')
+        .lean(),
       ExpenseSettlementAllocation.find({
         groupId: { $in: groupIds },
         status: 'confirmed',
-      }).lean(),
+      })
+        .select('groupId expenseId payerId recipientId amountMinor status')
+        .lean(),
     ]);
 
     const countMap = new Map<string, number>(

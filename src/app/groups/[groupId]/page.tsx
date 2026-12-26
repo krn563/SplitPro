@@ -7,11 +7,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Bell,
+  CalendarClock,
   Check,
   Copy,
   Layers,
   Link2,
   LogOut,
+  MessageCircle,
+  MoreHorizontal,
   Pencil,
   Plus,
   Settings,
@@ -23,8 +26,21 @@ import {
 } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { Badge, Button, Card, Input, Modal, Select } from '@/components/ui/primitives';
+import { DateTime12hInput } from '@/components/ui/DateTime12hInput';
+import {
+  TimeFrameFilterBar,
+  isWithinDateRange,
+  matchesDirectionFilters,
+  type ExpenseDirectionFilter,
+  type ExpenseStatusFilter,
+} from '@/components/ui/TimeFrameFilterBar';
+import { CategoryIcon, GroupIcon } from '@/components/ui/CategoryIcon';
+import { DetailHeroSkeleton } from '@/components/ui/Skeleton';
+import { UpiPayBox } from '@/components/settlement/UpiPayBox';
+import { WhatsAppSummaryModal } from '@/components/settlement/WhatsAppSummaryModal';
+import { ExpenseDetailModal } from '@/components/expense/ExpenseDetailModal';
 import { useApp } from '@/components/providers/AppProviders';
-import { apiFetch, formatCurrency, formatDate } from '@/lib/utils';
+import { apiFetch, formatCurrency, formatDate, formatDateTime } from '@/lib/utils';
 import { toMinorUnits, toMajorUnits } from '@/lib/currency';
 import type { CurrencyCode, SplitType } from '@/types';
 
@@ -36,6 +52,7 @@ interface MemberItem {
     name: string;
     username: string;
     email: string;
+    upiId?: string;
   };
 }
 
@@ -120,9 +137,17 @@ export default function GroupDetailPage() {
   const [deleteExpenseTarget, setDeleteExpenseTarget] = useState<ExpenseItem | null>(null);
   const [partialModal, setPartialModal] = useState<OutstandingDebt | null>(null);
   const [combinedOpen, setCombinedOpen] = useState(false);
+  const [whatsappOpen, setWhatsappOpen] = useState(false);
+  const [detailExpenseId, setDetailExpenseId] = useState<string | null>(null);
   const [multiSelectedIds, setMultiSelectedIds] = useState<string[]>([]);
   const [multiSettleOpen, setMultiSettleOpen] = useState(false);
   const [duesDetailUserId, setDuesDetailUserId] = useState<string | null>(null);
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [directionFilters, setDirectionFilters] = useState<ExpenseDirectionFilter[]>([]);
+  const [statusFilters, setStatusFilters] = useState<ExpenseStatusFilter[]>([]);
+  const [categoryFilters, setCategoryFilters] = useState<string[]>([]);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
 
   // Add Member state
   const [memberIdentifier, setMemberIdentifier] = useState('');
@@ -133,6 +158,9 @@ export default function GroupDetailPage() {
   const [expTitle, setExpTitle] = useState('');
   const [expAmountMajor, setExpAmountMajor] = useState('');
   const [expCategory, setExpCategory] = useState('Food');
+  const [expDateIso, setExpDateIso] = useState(() => new Date().toISOString());
+  const [editDateTarget, setEditDateTarget] = useState<ExpenseItem | null>(null);
+  const [editDateIso, setEditDateIso] = useState('');
   const [expSplitType, setExpSplitType] = useState<SplitType>('equal');
   const [payerMode, setPayerMode] = useState<'single' | 'multiple'>('single');
   const [expPayerId, setExpPayerId] = useState('');
@@ -248,6 +276,52 @@ export default function GroupDetailPage() {
     members.forEach((m) => map.set(m.userId._id, m.userId.name));
     return map;
   }, [members]);
+  const memberUpiMap = useMemo(() => {
+    const map = new Map<string, string | undefined>();
+    members.forEach((m) => map.set(m.userId._id, m.userId.upiId));
+    return map;
+  }, [members]);
+
+  const whatsappSummaryText = useMemo(() => {
+    const grpName = groupData?.group.name ?? 'Group';
+    const totalSpend = (expensesData?.expenses ?? []).reduce(
+      (sum, e) => sum + e.totalAmountMinor,
+      0
+    );
+    const lines: string[] = [
+      `*SplitPro Summary — ${grpName}*`,
+      `Total Group Spend: ${formatCurrency(totalSpend, currency)} (${members.length} members)`,
+      '',
+    ];
+
+    const plan = balancesData?.simplifiedPlan ?? [];
+    if (plan.length > 0) {
+      lines.push('*Simplified Settlement Plan:*');
+      for (const tx of plan) {
+        const fromName = memberNameMap.get(tx.fromUserId) ?? 'Member';
+        const toName = memberNameMap.get(tx.toUserId) ?? 'Member';
+        const toUpi = memberUpiMap.get(tx.toUserId);
+        const upiSuffix = toUpi ? ` (UPI: ${toUpi})` : '';
+        lines.push(
+          `• ${fromName} → ${toName}: *${formatCurrency(tx.amountMinor, tx.currency)}*${upiSuffix}`
+        );
+      }
+    } else {
+      lines.push('All group balances are settled! 🎉');
+    }
+
+    const nonZeroBalances = (balancesData?.memberBalances ?? []).filter(
+      (b) => b.netBalanceMinor !== 0
+    );
+    if (nonZeroBalances.length > 0) {
+      lines.push('', '*Member Net Balances:*');
+      for (const b of nonZeroBalances) {
+        lines.push(`• ${b.name}: ${formatCurrency(b.netBalanceMinor, currency, true)}`);
+      }
+    }
+
+    return lines.join('\n');
+  }, [groupData?.group.name, expensesData?.expenses, members.length, balancesData, currency, memberNameMap, memberUpiMap]);
 
   const invalidateAll = () => {
     qc.invalidateQueries({ queryKey: ['group-expenses', groupId] });
@@ -443,6 +517,7 @@ export default function GroupDetailPage() {
         title: expTitle,
         totalAmountMinor,
         currency,
+        expenseDate: expDateIso,
         categoryName: expCategory,
         splitType: expSplitType,
         payerAllocations,
@@ -553,6 +628,22 @@ export default function GroupDetailPage() {
     onError: (err: Error) => toast(err.message, 'error'),
   });
 
+  const updateExpenseDate = useMutation({
+    mutationFn: () => {
+      if (!editDateTarget) throw new Error('No expense selected');
+      return apiFetch(`/api/expenses/${editDateTarget._id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ expenseDate: editDateIso }),
+      });
+    },
+    onSuccess: () => {
+      invalidateAll();
+      setEditDateTarget(null);
+      toast('Expense date & time updated!', 'success');
+    },
+    onError: (err: Error) => toast(err.message, 'error'),
+  });
+
   const sendReminder = useMutation({
     mutationFn: (expenseIds: string[]) =>
       apiFetch<{ sentCount: number; pushSentCount?: number; pushErrors?: string[] }>(
@@ -647,71 +738,124 @@ export default function GroupDetailPage() {
     onError: (err: Error) => toast(err.message, 'error'),
   });
 
+  const myDebts = useMemo(
+    () => (outstandingData?.outstandingDebts ?? []).filter((d) => d.availableToPayMinor > 0),
+    [outstandingData?.outstandingDebts]
+  );
+
+  const myPendingSet = useMemo(
+    () =>
+      new Set(
+        (outstandingData?.outstandingDebts ?? [])
+          .filter((d) => d.pendingPaidMinor > 0 && d.availableToPayMinor === 0)
+          .map((d) => d.expenseId)
+      ),
+    [outstandingData?.outstandingDebts]
+  );
+
+  const owedToMeSet = useMemo(
+    () =>
+      new Set(
+        (outstandingData?.owedToMeDebts ?? [])
+          .filter((d) => d.availableToPayMinor > 0)
+          .map((d) => d.expenseId)
+      ),
+    [outstandingData?.owedToMeDebts]
+  );
+
+  const youOweSet = useMemo(() => new Set(myDebts.map((d) => d.expenseId)), [myDebts]);
+
+  const availableGroupCategories = useMemo(
+    () =>
+      Array.from(new Set((expensesData?.expenses ?? []).map((e) => e.categoryName))).sort(),
+    [expensesData?.expenses]
+  );
+
+  const filteredGroupExpenses = useMemo(
+    () =>
+      (expensesData?.expenses ?? []).filter(
+        (e) =>
+          isWithinDateRange(e.expenseDate, fromDate, toDate) &&
+          (statusFilters.length === 0 ||
+            statusFilters.includes(e.settlementStatus as ExpenseStatusFilter)) &&
+          (categoryFilters.length === 0 || categoryFilters.includes(e.categoryName)) &&
+          matchesDirectionFilters(
+            {
+              youOwe: youOweSet.has(e._id),
+              owedToYou: owedToMeSet.has(e._id),
+              isSettled: e.settlementStatus === 'fully_paid',
+            },
+            directionFilters
+          )
+      ),
+    [
+      expensesData?.expenses,
+      fromDate,
+      toDate,
+      directionFilters,
+      statusFilters,
+      categoryFilters,
+      youOweSet,
+      owedToMeSet,
+    ]
+  );
+
+  const filteredGroupSpendMinor = useMemo(
+    () => filteredGroupExpenses.reduce((s, e) => s + e.totalAmountMinor, 0),
+    [filteredGroupExpenses]
+  );
+
+  const filteredMyOwedDebts = useMemo(() => {
+    const idSet = new Set(filteredGroupExpenses.map((e) => e._id));
+    return myDebts.filter((d) => idSet.has(d.expenseId));
+  }, [filteredGroupExpenses, myDebts]);
+
+  const filteredYouOweMinor = useMemo(
+    () => filteredMyOwedDebts.reduce((s, d) => s + d.availableToPayMinor, 0),
+    [filteredMyOwedDebts]
+  );
+
+  const filteredOwedExpenseIds = useMemo(
+    () => Array.from(new Set(filteredMyOwedDebts.map((d) => d.expenseId))),
+    [filteredMyOwedDebts]
+  );
+
   if (isLoading) {
     return (
       <AppShell>
-        <div className="p-8 text-center text-slate-500">Loading group...</div>
+        <DetailHeroSkeleton />
       </AppShell>
     );
   }
 
-  const myDebts = (outstandingData?.outstandingDebts ?? []).filter(
-    (d) => d.availableToPayMinor > 0
-  );
-
   return (
     <AppShell>
       <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <Link
-              href={groupData?.group.isDirect ? '/friends' : '/groups'}
-              className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-indigo-600 mb-2"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />{' '}
-              {groupData?.group.isDirect ? 'Back to Friends' : 'Back to Groups'}
-            </Link>
-            <h1 className="text-2xl font-bold">{groupData?.group.name}</h1>
-            <p className="text-sm text-slate-500 capitalize">
-              {groupData?.group.isDirect ? '1-on-1 Friend Ledger' : groupData?.group.category}{' '}
-              &bull; {members.length} members &bull; {currency}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
+        <div className="relative overflow-visible rounded-3xl border border-teal-200/70 dark:border-teal-500/20 bg-gradient-to-br from-teal-50 via-white to-emerald-50/70 dark:from-teal-950/50 dark:via-[#0c111d] dark:to-emerald-950/30 p-5 sm:p-6 shadow-sm">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-2">
+              <Link
+                href={groupData?.group.isDirect ? '/friends' : '/groups'}
+                className="inline-flex items-center gap-1 text-xs font-medium text-teal-600 dark:text-teal-400 hover:underline"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />{' '}
+                {groupData?.group.isDirect ? 'Back to Friends' : 'Back to Groups'}
+              </Link>
+              <div className="flex items-center gap-3.5">
+                <GroupIcon category={groupData?.group.category} className="w-12 h-12 rounded-2xl" />
+                <div>
+                  <h1 className="text-2xl font-bold tracking-tight">{groupData?.group.name}</h1>
+                  <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 capitalize">
+                    {groupData?.group.isDirect ? '1-on-1 Friend Ledger' : groupData?.group.category}{' '}
+                    &bull; {members.length} members &bull; {currency}
+                  </p>
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" onClick={() => setShowMembersOpen(true)}>
-              <Users className="w-4 h-4" /> Show Members ({members.length})
+              <Users className="w-4 h-4" /> Members ({members.length})
             </Button>
-            {!groupData?.group.isDirect &&
-              (groupData?.group.myRole === 'owner' || groupData?.group.myRole === 'admin') && (
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    const g = groupData.group;
-                    setGroupForm({
-                      name: g.name,
-                      description: g.description ?? '',
-                      category: g.category,
-                      defaultCurrency: g.defaultCurrency,
-                      privacy: g.privacy ?? 'invite_only',
-                      simplifyDebts: g.settings?.simplifyDebts ?? true,
-                      allowMembersToInvite: g.settings?.allowMembersToInvite ?? true,
-                    });
-                    setGroupSettingsOpen(true);
-                  }}
-                >
-                  <Settings className="w-4 h-4" /> Settings
-                </Button>
-              )}
-            {!groupData?.group.isDirect && (
-              <Button variant="outline" onClick={() => setAddMemberOpen(true)}>
-                <UserPlus className="w-4 h-4" /> Invite Member
-              </Button>
-            )}
-            {!groupData?.group.isDirect && groupData?.group.myRole !== 'owner' && (
-              <Button variant="outline" onClick={() => setLeaveOpen(true)}>
-                <LogOut className="w-4 h-4 text-red-500" /> Leave Group
-              </Button>
-            )}
             {myDebts.length > 0 && (
               <Button
                 variant="outline"
@@ -733,6 +877,7 @@ export default function GroupDetailPage() {
                 setEditingExpenseId(null);
                 setExpTitle('');
                 setExpAmountMajor('');
+                setExpDateIso(new Date().toISOString());
                 setPayerMode('single');
                 setMultiPayers({});
                 setCustomValues({});
@@ -743,7 +888,86 @@ export default function GroupDetailPage() {
             >
               <Plus className="w-4 h-4" /> Add Expense
             </Button>
+            <div className="relative ml-auto sm:ml-0">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setMoreMenuOpen((o) => !o)}
+                aria-label="More group actions"
+              >
+                <MoreHorizontal className="w-4 h-4" />
+              </Button>
+              {moreMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setMoreMenuOpen(false)}
+                  />
+                  <div className="absolute right-0 mt-2 w-52 max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl p-1.5 z-50 space-y-0.5 text-xs">
+                  {!groupData?.group.isDirect && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setAddMemberOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      <UserPlus className="w-3.5 h-3.5 text-indigo-500" /> Invite Member
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setWhatsappOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 text-emerald-600" /> WhatsApp Summary
+                  </button>
+                  {!groupData?.group.isDirect &&
+                    (groupData?.group.myRole === 'owner' ||
+                      groupData?.group.myRole === 'admin') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          const g = groupData.group;
+                          setGroupForm({
+                            name: g.name,
+                            description: g.description ?? '',
+                            category: g.category,
+                            defaultCurrency: g.defaultCurrency,
+                            privacy: g.privacy ?? 'invite_only',
+                            simplifyDebts: g.settings?.simplifyDebts ?? true,
+                            allowMembersToInvite: g.settings?.allowMembersToInvite ?? true,
+                          });
+                          setGroupSettingsOpen(true);
+                        }}
+                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <Settings className="w-3.5 h-3.5 text-slate-500" /> Group Settings
+                      </button>
+                    )}
+                  {!groupData?.group.isDirect && groupData?.group.myRole !== 'owner' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setLeaveOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" /> Leave Group
+                    </button>
+                  )}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
+        </div>
         </div>
 
         {/* Simplified Group Dues Summary (Who You Owe / Who Owes You) */}
@@ -890,8 +1114,8 @@ export default function GroupDetailPage() {
               onClick={() => setTab(t.id)}
               className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
                 tab === t.id
-                  ? 'bg-indigo-600 text-white'
-                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  ? 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-white/[0.06]'
               }`}
             >
               {t.label}
@@ -902,10 +1126,32 @@ export default function GroupDetailPage() {
         {/* Expenses Tab */}
         {tab === 'expenses' && (
           <div className="space-y-3">
-            {((expensesData?.expenses ?? []).some((e) => e.settlementStatus !== 'fully_paid')) && (
+            <TimeFrameFilterBar
+              fromDate={fromDate}
+              toDate={toDate}
+              onFromChange={setFromDate}
+              onToChange={setToDate}
+              directionFilters={directionFilters}
+              onDirectionFiltersChange={setDirectionFilters}
+              statusFilters={statusFilters}
+              onStatusFiltersChange={setStatusFilters}
+              availableCategories={availableGroupCategories}
+              categoryFilters={categoryFilters}
+              onCategoryFiltersChange={setCategoryFilters}
+              filteredCount={filteredGroupExpenses.length}
+              totalSpendMinor={filteredGroupSpendMinor}
+              youOweMinor={filteredYouOweMinor}
+              currency={currency}
+              owedCount={filteredOwedExpenseIds.length}
+              onSettleAllInRange={() => {
+                setMultiSelectedIds(filteredOwedExpenseIds);
+                setMultiSettleOpen(true);
+              }}
+            />
+            {filteredGroupExpenses.some((e) => e.settlementStatus !== 'fully_paid') && (
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-100/80 dark:bg-slate-800/50 text-xs">
                 {(() => {
-                  const allUnsettledExpIds = (expensesData?.expenses ?? [])
+                  const allUnsettledExpIds = filteredGroupExpenses
                     .filter((e) => e.settlementStatus !== 'fully_paid')
                     .map((e) => e._id);
                   const selectedOwedDebts = myDebts.filter((d) =>
@@ -962,23 +1208,30 @@ export default function GroupDetailPage() {
               </div>
             )}
 
-            {(expensesData?.expenses ?? []).length === 0 ? (
+            {filteredGroupExpenses.length === 0 ? (
               <Card className="p-8 text-center text-sm text-slate-500">
-                No expenses yet. Click &ldquo;Add Expense&rdquo; to split your first bill.
+                {(expensesData?.expenses ?? []).length === 0
+                  ? 'No expenses yet. Click "Add Expense" to split your first bill.'
+                  : 'No expenses found in the selected time frame.'}
               </Card>
             ) : (
-              expensesData?.expenses.map((exp) => {
+              filteredGroupExpenses.map((exp) => {
                 const myDebt = myDebts.find((d) => d.expenseId === exp._id);
                 const isSelected = multiSelectedIds.includes(exp._id);
                 const canSelect = exp.settlementStatus !== 'fully_paid';
                 return (
-                  <Card key={exp._id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <Card
+                    key={exp._id}
+                    onClick={() => setDetailExpenseId(exp._id)}
+                    className="p-4 hover:border-indigo-400 hover:shadow-md transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  >
                     <div className="flex items-start gap-3">
                       {canSelect && (
                         <input
                           type="checkbox"
-                          className="mt-1.5"
+                          className="mt-2.5"
                           checked={isSelected}
+                          onClick={(e) => e.stopPropagation()}
                           onChange={(e) =>
                             setMultiSelectedIds(
                               e.target.checked
@@ -988,39 +1241,62 @@ export default function GroupDetailPage() {
                           }
                         />
                       )}
+                      <CategoryIcon category={exp.categoryName} className="mt-0.5" />
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
-                          <Link
-                            href={`/expenses/${exp._id}`}
-                            className="font-semibold text-base hover:text-indigo-600"
-                          >
+                          <span className="font-semibold text-base hover:text-indigo-600">
                             {exp.title}
-                          </Link>
+                          </span>
                           <Badge variant="neutral">{exp.categoryName}</Badge>
-                          <Badge
-                            variant={
-                              exp.settlementStatus === 'fully_paid'
-                                ? 'success'
-                                : exp.settlementStatus === 'partially_paid'
-                                ? 'warning'
-                                : exp.settlementStatus === 'pending_confirmation'
-                                ? 'indigo'
-                                : 'danger'
-                            }
-                          >
-                            {exp.settlementStatus.replace('_', ' ')}
-                          </Badge>
+                          {(() => {
+                            const rowStatus = myDebt
+                              ? myDebt.confirmedPaidMinor > 0 || myDebt.pendingPaidMinor > 0
+                                ? 'partially_paid'
+                                : 'unpaid'
+                              : myPendingSet.has(exp._id)
+                                ? 'pending_confirmation'
+                                : exp.settlementStatus;
+                            return (
+                              <Badge
+                                variant={
+                                  rowStatus === 'fully_paid'
+                                    ? 'success'
+                                    : rowStatus === 'partially_paid'
+                                    ? 'warning'
+                                    : rowStatus === 'pending_confirmation'
+                                    ? 'indigo'
+                                    : 'danger'
+                                }
+                              >
+                                {rowStatus.replace('_', ' ')}
+                              </Badge>
+                            );
+                          })()}
                         </div>
-                        <p className="text-xs text-slate-500 mt-1">
-                          {formatDate(exp.expenseDate)} &bull; Paid by{' '}
-                          {exp.payerAllocations.map((p) => p.userId?.name ?? 'Member').join(', ')} &bull;{' '}
-                          Split: {exp.splitType}
+                        <p className="text-xs text-slate-500 mt-1 flex items-center gap-2 flex-wrap">
+                          <span>
+                            {formatDateTime(exp.expenseDate)} &bull; Paid by{' '}
+                            {exp.payerAllocations.map((p) => p.userId?.name ?? 'Member').join(', ')} &bull;{' '}
+                            Split: {exp.splitType}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setEditDateTarget(exp);
+                              setEditDateIso(new Date(exp.expenseDate).toISOString());
+                            }}
+                            className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                            title="Edit expense date & time"
+                          >
+                            <CalendarClock className="w-3 h-3" /> Edit Date
+                          </button>
                         </p>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3">
-                      <div className="text-right">
+                    <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3">
+                      <div className="text-left sm:text-right">
                         <p className="font-bold text-base">
                           {formatCurrency(exp.totalAmountMinor, exp.currency)}
                         </p>
@@ -1029,12 +1305,18 @@ export default function GroupDetailPage() {
                             You owe {formatCurrency(myDebt.availableToPayMinor, myDebt.currency)}
                           </p>
                         )}
+                        {!myDebt && myPendingSet.has(exp._id) && (
+                          <p className="text-xs text-amber-600 dark:text-amber-400">
+                            Your payment pending confirmation
+                          </p>
+                        )}
                       </div>
                       {myDebt && (
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => {
+                          onClick={(e) => {
+                            e.stopPropagation();
                             setPartialModal(myDebt);
                             setPartialAmountMajor(
                               String(toMajorUnits(myDebt.availableToPayMinor, myDebt.currency))
@@ -1049,7 +1331,10 @@ export default function GroupDetailPage() {
                           size="sm"
                           variant="outline"
                           disabled={sendReminder.isPending}
-                          onClick={() => sendReminder.mutate([exp._id])}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            sendReminder.mutate([exp._id]);
+                          }}
                           title="Send payment reminder to members who owe on this expense"
                         >
                           <Bell className="w-3.5 h-3.5" /> Remind
@@ -1058,11 +1343,13 @@ export default function GroupDetailPage() {
                       <button
                         type="button"
                         disabled={exp.settlementStatus !== 'unpaid'}
-                        onClick={() => {
+                        onClick={(e) => {
+                          e.stopPropagation();
                           setEditingExpenseId(exp._id);
                           setExpTitle(exp.title);
                           setExpAmountMajor(String(toMajorUnits(exp.totalAmountMinor, exp.currency)));
                           setExpCategory(exp.categoryName);
+                          setExpDateIso(new Date(exp.expenseDate).toISOString());
                           setExpSplitType(exp.splitType);
                           setExpParticipants(exp.participantAllocations.map((p) => p.userId._id));
                           if (exp.payerAllocations.length > 1) {
@@ -1098,7 +1385,10 @@ export default function GroupDetailPage() {
                       </button>
                       {exp.createdBy?._id === user?.id && (
                         <button
-                          onClick={() => setDeleteExpenseTarget(exp)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDeleteExpenseTarget(exp);
+                          }}
                           className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition cursor-pointer"
                           title="Delete expense"
                           aria-label={`Delete ${exp.title}`}
@@ -1690,6 +1980,8 @@ export default function GroupDetailPage() {
             </div>
           </div>
 
+          <DateTime12hInput value={expDateIso} onChange={setExpDateIso} />
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-sm font-medium mb-1">Category</label>
@@ -2095,6 +2387,16 @@ export default function GroupDetailPage() {
               </div>
             </div>
 
+            {partialMethod === 'upi' && (
+              <UpiPayBox
+                recipientName={memberNameMap.get(partialModal.creditorId) ?? 'Recipient'}
+                recipientUpiId={memberUpiMap.get(partialModal.creditorId)}
+                amountMinor={toMinorUnits(Number(partialAmountMajor || 0), partialModal.currency)}
+                currency={partialModal.currency}
+                note={`SplitPro: ${partialModal.title}`}
+              />
+            )}
+
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => setPartialModal(null)}>
                 Cancel
@@ -2214,6 +2516,16 @@ export default function GroupDetailPage() {
             </div>
           </div>
 
+          {partialMethod === 'upi' && combinedRecipientId && (
+            <UpiPayBox
+              recipientName={memberNameMap.get(combinedRecipientId) ?? 'Recipient'}
+              recipientUpiId={memberUpiMap.get(combinedRecipientId)}
+              amountMinor={toMinorUnits(Number(combinedAmountMajor || 0), currency)}
+              currency={currency}
+              note={`SplitPro: ${groupData?.group.name ?? 'Group'} settlement`}
+            />
+          )}
+
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setCombinedOpen(false)}>
               Cancel
@@ -2254,21 +2566,38 @@ export default function GroupDetailPage() {
               byCreditor.set(d.creditorId, cur);
             }
             return (
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-sm space-y-1.5">
-                {Array.from(byCreditor.entries()).map(([cid, info]) => (
-                  <div key={cid} className="flex justify-between text-xs">
-                    <span>
-                      To <strong>{memberNameMap.get(cid) ?? 'Member'}</strong> ({info.count}{' '}
-                      expense{info.count === 1 ? '' : 's'})
-                    </span>
-                    <span className="font-semibold">
-                      {formatCurrency(info.totalMinor, currency)}
-                    </span>
+              <div className="space-y-3">
+                <div className="max-h-40 overflow-y-auto p-3 rounded-xl border border-slate-200 dark:border-slate-700 space-y-1.5">
+                  {myDebts
+                    .filter((d) => selectedSet.has(d.expenseId))
+                    .map((d) => (
+                      <div key={d.expenseId} className="flex justify-between text-xs gap-2">
+                        <span className="truncate">
+                          {d.title}{' '}
+                          <span className="text-slate-400">({formatDate(d.expenseDate)})</span>
+                        </span>
+                        <span className="font-medium shrink-0">
+                          {formatCurrency(d.availableToPayMinor, d.currency)}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-sm space-y-1.5">
+                  {Array.from(byCreditor.entries()).map(([cid, info]) => (
+                    <div key={cid} className="flex justify-between text-xs">
+                      <span>
+                        To <strong>{memberNameMap.get(cid) ?? 'Member'}</strong> ({info.count}{' '}
+                        expense{info.count === 1 ? '' : 's'})
+                      </span>
+                      <span className="font-semibold">
+                        {formatCurrency(info.totalMinor, currency)}
+                      </span>
+                    </div>
+                  ))}
+                  <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex justify-between font-bold">
+                    <span>Total Settlement</span>
+                    <span>{formatCurrency(grandTotal, currency)}</span>
                   </div>
-                ))}
-                <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex justify-between font-bold">
-                  <span>Total Settlement</span>
-                  <span>{formatCurrency(grandTotal, currency)}</span>
                 </div>
               </div>
             );
@@ -2426,6 +2755,40 @@ export default function GroupDetailPage() {
           );
         })()}
       </Modal>
+      <WhatsAppSummaryModal
+        open={whatsappOpen}
+        onClose={() => setWhatsappOpen(false)}
+        title={`WhatsApp Summary — ${groupData?.group.name ?? 'Group'}`}
+        initialText={whatsappSummaryText}
+      />
+
+      <Modal
+        open={Boolean(editDateTarget)}
+        onClose={() => setEditDateTarget(null)}
+        title={`Modify Date — ${editDateTarget?.title ?? ''}`}
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            updateExpenseDate.mutate();
+          }}
+          className="space-y-4"
+        >
+          <DateTime12hInput value={editDateIso} onChange={setEditDateIso} defaultCalendarOpen />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setEditDateTarget(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={updateExpenseDate.isPending}>
+              {updateExpenseDate.isPending ? 'Saving...' : 'Update Date'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+      <ExpenseDetailModal
+        expenseId={detailExpenseId}
+        onClose={() => setDetailExpenseId(null)}
+      />
     </AppShell>
   );
 }

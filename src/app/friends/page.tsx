@@ -6,6 +6,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Check, Plus, Receipt, UserCheck, UserPlus, X } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { Badge, Button, Card, EmptyState, Input, Modal, Select } from '@/components/ui/primitives';
+import { AvatarBadge } from '@/components/ui/CategoryIcon';
+import { ListSkeleton } from '@/components/ui/Skeleton';
+import { DateTime12hInput } from '@/components/ui/DateTime12hInput';
 import { useApp } from '@/components/providers/AppProviders';
 import { apiFetch, formatCurrency } from '@/lib/utils';
 import { toMinorUnits } from '@/lib/currency';
@@ -68,6 +71,10 @@ export default function FriendsPage() {
     amountMajor: '',
     categoryName: 'Food',
     paidBy: 'me' as 'me' | 'them',
+    splitType: 'equal' as 'equal' | 'full' | 'unequal',
+    myShareMajor: '',
+    themShareMajor: '',
+    expenseDate: new Date().toISOString(),
   });
 
   const { data, isLoading } = useQuery({
@@ -116,15 +123,36 @@ export default function FriendsPage() {
   const createDirectExpense = useMutation({
     mutationFn: () => {
       const currency = user?.preferredCurrency ?? 'INR';
+      const totalAmountMinor = toMinorUnits(Number(directForm.amountMajor), currency);
+      const myShareMinor =
+        directForm.splitType === 'unequal'
+          ? toMinorUnits(Number(directForm.myShareMajor || 0), currency)
+          : undefined;
+      const themShareMinor =
+        directForm.splitType === 'unequal'
+          ? toMinorUnits(Number(directForm.themShareMajor || 0), currency)
+          : undefined;
+
+      if (
+        directForm.splitType === 'unequal' &&
+        (myShareMinor ?? 0) + (themShareMinor ?? 0) !== totalAmountMinor
+      ) {
+        throw new Error('Your share and their share must equal the total amount');
+      }
+
       return apiFetch<{ requiresAcceptance: boolean }>('/api/friends/direct-expense', {
         method: 'POST',
         body: JSON.stringify({
           identifier: directForm.identifier,
           title: directForm.title,
-          totalAmountMinor: toMinorUnits(Number(directForm.amountMajor), currency),
+          totalAmountMinor,
           currency,
           categoryName: directForm.categoryName,
           paidBy: directForm.paidBy,
+          splitType: directForm.splitType,
+          myShareMinor,
+          themShareMinor,
+          expenseDate: directForm.expenseDate,
         }),
       });
     },
@@ -132,7 +160,17 @@ export default function FriendsPage() {
       qc.invalidateQueries({ queryKey: ['friends'] });
       qc.invalidateQueries({ queryKey: ['financial-summary'] });
       setDirectOpen(false);
-      setDirectForm({ identifier: '', title: '', amountMajor: '', categoryName: 'Food', paidBy: 'me' });
+      setDirectForm({
+        identifier: '',
+        title: '',
+        amountMajor: '',
+        categoryName: 'Food',
+        paidBy: 'me',
+        splitType: 'equal',
+        myShareMajor: '',
+        themShareMajor: '',
+        expenseDate: new Date().toISOString(),
+      });
       toast(
         res.requiresAcceptance
           ? 'Expense sent! Once they accept, they will be added to your Friends.'
@@ -286,7 +324,7 @@ export default function FriendsPage() {
 
         {/* Friends List */}
         {isLoading ? (
-          <Card className="p-8 text-center text-sm text-slate-500">Loading friends...</Card>
+          <ListSkeleton rows={5} />
         ) : friends.length === 0 ? (
           <EmptyState
             icon={<UserCheck className="w-6 h-6" />}
@@ -295,15 +333,26 @@ export default function FriendsPage() {
             action={<Button onClick={() => setAddOpen(true)}>Add Your First Friend</Button>}
           />
         ) : (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {friends.map((f) => (
-              <Card key={f.friendshipId} className="p-5 flex flex-col justify-between gap-4">
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="font-semibold text-base">{f.friend.name}</h3>
-                      <p className="text-xs text-slate-500">@{f.friend.username}</p>
+            <Card className="overflow-hidden divide-y divide-slate-100 dark:divide-slate-800/80">
+              {friends.map((f) => (
+                <Link
+                  key={f.friendshipId}
+                  href={`/friends/${f.friendshipId}`}
+                  className="flex items-center justify-between gap-4 p-4 hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <AvatarBadge name={f.friend.name} className="rounded-full" />
+                    <div className="min-w-0">
+                      <h3 className="font-semibold text-sm sm:text-base truncate">
+                        {f.friend.name}
+                      </h3>
+                      <p className="text-xs text-slate-500 truncate">
+                        @{f.friend.username} &bull; {f.expenseCount} shared{' '}
+                        {f.expenseCount === 1 ? 'expense' : 'expenses'}
+                      </p>
                     </div>
+                  </div>
+                  <div className="flex items-center gap-2.5 shrink-0">
                     <Badge
                       variant={
                         f.myBalanceMinor > 0
@@ -317,20 +366,11 @@ export default function FriendsPage() {
                         ? 'Settled'
                         : formatCurrency(f.myBalanceMinor, f.currency, true)}
                     </Badge>
+                    <ArrowRight className="w-4 h-4 text-slate-400" />
                   </div>
-                  <p className="text-xs text-slate-400 mt-2">
-                    {f.expenseCount} shared expense{f.expenseCount === 1 ? '' : 's'}
-                  </p>
-                </div>
-
-                <Link href={`/friends/${f.friendshipId}`}>
-                  <Button variant="outline" className="w-full">
-                    View All Expenses &amp; Settle <ArrowRight className="w-4 h-4" />
-                  </Button>
                 </Link>
-              </Card>
-            ))}
-          </div>
+              ))}
+            </Card>
         )}
 
         {/* Outgoing Pending Requests */}
@@ -455,6 +495,91 @@ export default function FriendsPage() {
               </Select>
             </div>
           </div>
+          <div>
+            <label className="block text-sm font-medium mb-1">How to Split</label>
+            <Select
+              value={directForm.splitType}
+              onChange={(e) =>
+                setDirectForm({
+                  ...directForm,
+                  splitType: e.target.value as 'equal' | 'full' | 'unequal',
+                })
+              }
+            >
+              <option value="equal">Split Equally (50/50)</option>
+              <option value="full">
+                {directForm.paidBy === 'me'
+                  ? 'Full on Them (You gave / lent 100%)'
+                  : 'Full on You (Borrowed / Loan 100%)'}
+              </option>
+              <option value="unequal">Unequal / Custom Amounts</option>
+            </Select>
+            {directForm.splitType === 'full' && (
+              <p className="text-xs text-indigo-600 dark:text-indigo-400 mt-1">
+                {directForm.paidBy === 'me'
+                  ? 'They will owe you the entire amount.'
+                  : 'You will owe them the entire amount.'}
+              </p>
+            )}
+          </div>
+          {directForm.splitType === 'unequal' && (
+            <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+              <div>
+                <label className="block text-xs font-medium mb-1">
+                  Your Share ({user?.preferredCurrency ?? 'INR'})
+                </label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  required
+                  value={directForm.myShareMajor}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const total = Number(directForm.amountMajor || 0);
+                    const myNum = Number(val || 0);
+                    setDirectForm({
+                      ...directForm,
+                      myShareMajor: val,
+                      themShareMajor:
+                        total > 0 && myNum >= 0 && myNum <= total
+                          ? (total - myNum).toFixed(2)
+                          : directForm.themShareMajor,
+                    });
+                  }}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">
+                  Their Share ({user?.preferredCurrency ?? 'INR'})
+                </label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  required
+                  value={directForm.themShareMajor}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const total = Number(directForm.amountMajor || 0);
+                    const themNum = Number(val || 0);
+                    setDirectForm({
+                      ...directForm,
+                      themShareMajor: val,
+                      myShareMajor:
+                        total > 0 && themNum >= 0 && themNum <= total
+                          ? (total - themNum).toFixed(2)
+                          : directForm.myShareMajor,
+                    });
+                  }}
+                />
+              </div>
+            </div>
+          )}
+          <DateTime12hInput
+            value={directForm.expenseDate}
+            onChange={(iso) => setDirectForm({ ...directForm, expenseDate: iso })}
+          />
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setDirectOpen(false)}>
               Cancel

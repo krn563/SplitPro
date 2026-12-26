@@ -9,6 +9,13 @@ const updateMeSchema = z.object({
   name: z.string().trim().min(2).max(100).optional(),
   username: z.string().trim().toLowerCase().min(3).max(32).optional(),
   avatar: z.string().url().optional().or(z.literal('')),
+  upiId: z
+    .string()
+    .trim()
+    .max(100)
+    .regex(/^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9]{2,}$/, 'Enter a valid UPI ID (e.g., name@upi)')
+    .optional()
+    .or(z.literal('')),
   preferredCurrency: z.enum(['INR', 'USD', 'EUR', 'GBP', 'CAD', 'AUD', 'JPY', 'SGD', 'AED']).optional(),
   locale: z.string().optional(),
   timezone: z.string().optional(),
@@ -24,6 +31,7 @@ export async function GET() {
         username: user.username,
         email: user.email,
         avatar: user.avatar,
+        upiId: user.upiId,
         preferredCurrency: user.preferredCurrency,
         locale: user.locale,
         timezone: user.timezone,
@@ -49,6 +57,7 @@ export async function PATCH(request: Request) {
     if (input.name !== undefined) user.name = input.name;
     if (input.username !== undefined) user.username = input.username;
     if (input.avatar !== undefined) user.avatar = input.avatar || undefined;
+    if (input.upiId !== undefined) user.upiId = input.upiId || undefined;
     if (input.preferredCurrency !== undefined) user.preferredCurrency = input.preferredCurrency;
     if (input.locale !== undefined) user.locale = input.locale;
     if (input.timezone !== undefined) user.timezone = input.timezone;
@@ -62,6 +71,7 @@ export async function PATCH(request: Request) {
         username: user.username,
         email: user.email,
         avatar: user.avatar,
+        upiId: user.upiId,
         preferredCurrency: user.preferredCurrency,
         locale: user.locale,
         timezone: user.timezone,

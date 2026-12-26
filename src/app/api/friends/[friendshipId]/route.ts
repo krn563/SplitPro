@@ -27,8 +27,8 @@ export async function GET(
 
     const myId = user._id.toString();
     const friendship = await Friendship.findById(friendshipId)
-      .populate('requesterId', 'name username email avatar preferredCurrency')
-      .populate('recipientId', 'name username email avatar preferredCurrency')
+      .populate('requesterId', 'name username email avatar preferredCurrency upiId')
+      .populate('recipientId', 'name username email avatar preferredCurrency upiId')
       .lean();
 
     if (!friendship || friendship.status !== 'accepted') {
@@ -195,6 +195,7 @@ export async function GET(
         username: friendUser.username,
         email: friendUser.email,
         avatar: friendUser.avatar,
+        upiId: (friendUser as { upiId?: string }).upiId,
       },
       summary: {
         totalYouOweMinor,

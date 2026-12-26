@@ -1,12 +1,14 @@
 'use client';
 
 import React, { useState } from 'react';
-import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { Receipt, Search } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { Badge, Card, EmptyState, Input, Select } from '@/components/ui/primitives';
-import { apiFetch, formatCurrency, formatDate } from '@/lib/utils';
+import { CategoryIcon } from '@/components/ui/CategoryIcon';
+import { ListSkeleton } from '@/components/ui/Skeleton';
+import { ExpenseDetailModal } from '@/components/expense/ExpenseDetailModal';
+import { apiFetch, formatCurrency, formatDateTime } from '@/lib/utils';
 import type { CurrencyCode } from '@/types';
 
 interface ExpenseRow {
@@ -24,6 +26,7 @@ interface ExpenseRow {
 export default function ExpensesPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [detailExpenseId, setDetailExpenseId] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['all-expenses', search, statusFilter],
@@ -67,7 +70,7 @@ export default function ExpensesPage() {
         </div>
 
         {isLoading ? (
-          <Card className="p-8 text-center text-sm text-slate-500">Loading expenses...</Card>
+          <ListSkeleton rows={6} />
         ) : (data?.expenses ?? []).length === 0 ? (
           <EmptyState
             icon={<Receipt className="w-6 h-6" />}
@@ -75,41 +78,54 @@ export default function ExpensesPage() {
             description="Add an expense inside any group to see it here."
           />
         ) : (
-          <div className="space-y-3">
+          <Card className="overflow-hidden divide-y divide-slate-100 dark:divide-slate-800/80">
             {data?.expenses.map((exp) => (
-              <Link key={exp._id} href={`/expenses/${exp._id}`}>
-                <Card className="p-4 hover:border-indigo-300 transition flex items-center justify-between gap-4">
-                  <div>
+              <div
+                key={exp._id}
+                onClick={() => setDetailExpenseId(exp._id)}
+                className="p-4 hover:bg-slate-50/90 dark:hover:bg-slate-800/40 transition-colors cursor-pointer flex items-center justify-between gap-4"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <CategoryIcon category={exp.categoryName} />
+                  <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold">{exp.title}</span>
+                      <span className="font-semibold text-sm sm:text-base truncate">
+                        {exp.title}
+                      </span>
                       <Badge variant="indigo">{exp.groupId?.name}</Badge>
-                      <Badge variant="neutral">{exp.categoryName}</Badge>
                     </div>
-                    <p className="text-xs text-slate-500 mt-1">
-                      {formatDate(exp.expenseDate)} &bull; Split: {exp.splitType}
+                    <p className="text-xs text-slate-500 mt-0.5 truncate">
+                      {formatDateTime(exp.expenseDate)} &bull; {exp.categoryName} &bull;{' '}
+                      {exp.splitType}
                     </p>
                   </div>
-                  <div className="text-right">
-                    <p className="font-bold">{formatCurrency(exp.totalAmountMinor, exp.currency)}</p>
-                    <Badge
-                      variant={
-                        exp.settlementStatus === 'fully_paid'
-                          ? 'success'
-                          : exp.settlementStatus === 'partially_paid'
-                          ? 'warning'
-                          : 'danger'
-                      }
-                      className="mt-1"
-                    >
-                      {exp.settlementStatus.replace('_', ' ')}
-                    </Badge>
-                  </div>
-                </Card>
-              </Link>
+                </div>
+                <div className="text-right shrink-0">
+                  <p className="font-bold text-sm sm:text-base">
+                    {formatCurrency(exp.totalAmountMinor, exp.currency)}
+                  </p>
+                  <Badge
+                    variant={
+                      exp.settlementStatus === 'fully_paid'
+                        ? 'success'
+                        : exp.settlementStatus === 'partially_paid'
+                        ? 'warning'
+                        : 'danger'
+                    }
+                    className="mt-1"
+                  >
+                    {exp.settlementStatus.replace('_', ' ')}
+                  </Badge>
+                </div>
+              </div>
             ))}
-          </div>
+          </Card>
         )}
       </div>
+      <ExpenseDetailModal
+        expenseId={detailExpenseId}
+        onClose={() => setDetailExpenseId(null)}
+      />
     </AppShell>
   );
 }

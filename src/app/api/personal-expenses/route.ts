@@ -18,9 +18,10 @@ export async function GET(request: Request) {
     if (type === 'expense' || type === 'income') filter.type = type;
     if (category) filter.categoryName = category;
     if (search) {
+      const safeSearch = search.slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       filter.$or = [
-        { title: { $regex: search, $options: 'i' } },
-        { description: { $regex: search, $options: 'i' } },
+        { title: { $regex: safeSearch, $options: 'i' } },
+        { description: { $regex: safeSearch, $options: 'i' } },
       ];
     }
 

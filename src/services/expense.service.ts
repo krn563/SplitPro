@@ -230,7 +230,7 @@ export async function recalculateExpenseSettlementState(expenseId: string): Prom
     expense.settlementStatus = 'disputed';
   } else if (totalDebtMinor === 0 || confirmedMinor >= totalDebtMinor) {
     expense.settlementStatus = 'fully_paid';
-  } else if (pendingMinor > 0 && confirmedMinor === 0) {
+  } else if (pendingMinor > 0 && confirmedMinor + pendingMinor >= totalDebtMinor) {
     expense.settlementStatus = 'pending_confirmation';
   } else if (confirmedMinor > 0 || pendingMinor > 0) {
     expense.settlementStatus = 'partially_paid';

@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Users } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { Badge, Button, Card, EmptyState, Input, Modal, Select } from '@/components/ui/primitives';
+import { GroupIcon } from '@/components/ui/CategoryIcon';
 import { useApp } from '@/components/providers/AppProviders';
 import { apiFetch, formatCurrency } from '@/lib/utils';
 import { PendingInvitationsBanner } from '@/components/groups/PendingInvitationsBanner';
@@ -119,23 +120,30 @@ export default function GroupsPage() {
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {data?.groups.map((g) => (
               <Link key={g.id} href={`/groups/${g.id}`}>
-                <Card className="p-5 hover:border-indigo-400 transition h-full flex flex-col justify-between">
+                <Card className="p-5 hover:border-indigo-400 hover:shadow-md hover:-translate-y-0.5 transition-all h-full flex flex-col justify-between">
                   <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="font-semibold text-base">{g.name}</h3>
-                      <div className="flex items-center gap-1.5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <GroupIcon category={g.category} />
+                        <div className="min-w-0">
+                          <h3 className="font-semibold text-base truncate">{g.name}</h3>
+                          <span className="text-[11px] text-slate-400 capitalize">
+                            {g.category} &bull; {g.defaultCurrency}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
                         {g.archived && <Badge variant="warning">Archived</Badge>}
-                        <Badge variant="indigo" className="capitalize">
-                          {g.category}
-                        </Badge>
                       </div>
                     </div>
                     {g.description && (
-                      <p className="text-xs text-slate-500 mt-1 line-clamp-2">{g.description}</p>
+                      <p className="text-xs text-slate-500 mt-3 line-clamp-2">{g.description}</p>
                     )}
                   </div>
                   <div className="mt-5 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
-                    <span className="text-slate-500">{g.memberCount} members</span>
+                    <span className="text-slate-500 inline-flex items-center gap-1">
+                      <Users className="w-3.5 h-3.5" /> {g.memberCount} members
+                    </span>
                     {g.archived && g.myRole === 'owner' ? (
                       <Button
                         size="sm"

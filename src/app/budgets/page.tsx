@@ -5,6 +5,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Target } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { Badge, Button, Card, EmptyState, Input, Modal, Select } from '@/components/ui/primitives';
+import { CategoryIcon } from '@/components/ui/CategoryIcon';
+import { CardGridSkeleton } from '@/components/ui/Skeleton';
 import { useApp } from '@/components/providers/AppProviders';
 import { apiFetch, formatCurrency } from '@/lib/utils';
 import { toMinorUnits } from '@/lib/currency';
@@ -82,7 +84,7 @@ export default function BudgetsPage() {
         </div>
 
         {isLoading ? (
-          <Card className="p-8 text-center text-sm text-slate-500">Loading budgets...</Card>
+          <CardGridSkeleton count={4} />
         ) : (data?.budgets ?? []).length === 0 ? (
           <EmptyState
             icon={<Target className="w-6 h-6" />}
@@ -93,13 +95,16 @@ export default function BudgetsPage() {
         ) : (
           <div className="grid sm:grid-cols-2 gap-4">
             {data?.budgets.map((b) => (
-              <Card key={b._id} className="p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="font-semibold">{b.name}</h3>
-                    {b.categoryName && (
-                      <span className="text-xs text-slate-500">Category: {b.categoryName}</span>
-                    )}
+              <Card key={b._id} className="p-5 space-y-3 hover:border-indigo-400 hover:shadow-md transition-all">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <CategoryIcon category={b.categoryName || 'miscellaneous'} />
+                    <div className="min-w-0">
+                      <h3 className="font-semibold truncate">{b.name}</h3>
+                      {b.categoryName && (
+                        <span className="text-xs text-slate-500">{b.categoryName}</span>
+                      )}
+                    </div>
                   </div>
                   <Badge variant={b.isOverBudget ? 'danger' : b.percentage >= 80 ? 'warning' : 'success'}>
                     {b.percentage}% used

@@ -42,7 +42,7 @@ const NotificationSchema = new Schema<INotification>(
     entityType: { type: String },
     entityId: { type: Schema.Types.ObjectId },
     groupId: { type: Schema.Types.ObjectId, ref: 'Group' },
-    readAt: { type: Date, index: true },
+    readAt: { type: Date },
   },
   { timestamps: { createdAt: true, updatedAt: false } }
 );

@@ -69,11 +69,19 @@ export async function ensureDirectFriendship(
   return friendship;
 }
 
+const friendSyncCache = new Map<string, number>();
+const FRIEND_SYNC_TTL_MS = 5 * 60 * 1000;
+
 /**
  * Automatically ensures every active co-member in any non-direct group
  * shared with `userId` is also an accepted friend.
  */
 export async function syncGroupCoMembersAsFriends(userId: string): Promise<void> {
+  const lastSync = friendSyncCache.get(userId);
+  if (lastSync && Date.now() - lastSync < FRIEND_SYNC_TTL_MS) {
+    return;
+  }
+  friendSyncCache.set(userId, Date.now());
   const myMemberships = await GroupMember.find({
     userId,
     status: 'active',

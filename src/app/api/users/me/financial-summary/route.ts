@@ -69,11 +69,17 @@ export async function GET(request: Request) {
         Expense.find({
           groupId: { $in: groups.map((g) => g._id) },
           status: 'active',
-        }).lean(),
+        })
+          .select(
+            '_id title groupId totalAmountMinor currency groupCurrencyAmountMinor expenseDate payerAllocations participantAllocations settlementStatus'
+          )
+          .lean(),
         ExpenseSettlementAllocation.find({
           groupId: { $in: groups.map((g) => g._id) },
           status: 'confirmed',
-        }).lean(),
+        })
+          .select('expenseId groupId payerId recipientId amountMinor status')
+          .lean(),
         SettlementTransaction.countDocuments({
           $or: [{ payerId: user._id }, { recipientId: user._id }],
           status: 'pending',
@@ -82,7 +88,9 @@ export async function GET(request: Request) {
           userId: user._id,
           type: 'expense',
           ...dateFilter,
-        }).lean(),
+        })
+          .select('amountMinor currency expenseDate')
+          .lean(),
         GroupMember.aggregate([
           { $match: { groupId: { $in: groups.map((g) => g._id) }, status: 'active' } },
           { $group: { _id: '$groupId', count: { $sum: 1 } } },
@@ -181,12 +189,17 @@ export async function GET(request: Request) {
           );
           groupSpendMinor += convertedMinor;
 
-          const { convertedMinor: prefSpend } = convertMinorAmount(
-            exp.totalAmountMinor,
-            exp.currency,
-            targetCurrency
+          const myPart = exp.participantAllocations.find(
+            (p) => p.userId.toString() === userId
           );
-          totalGroupExpensesMinor += prefSpend;
+          if (myPart && myPart.amountMinor > 0) {
+            const { convertedMinor: prefSpend } = convertMinorAmount(
+              myPart.amountMinor,
+              exp.currency,
+              targetCurrency
+            );
+            totalGroupExpensesMinor += prefSpend;
+          }
         }
       }
 

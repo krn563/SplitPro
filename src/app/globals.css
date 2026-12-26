@@ -3,30 +3,61 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg-page: #f8fafc;
+  --bg-page: #f5f6f4;
   --bg-card: #ffffff;
-  --bg-muted: #f1f5f9;
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --border-subtle: #e2e8f0;
-  --brand-primary: #4f46e5;
-  --brand-hover: #4338ca;
+  --bg-muted: #eceee9;
+  --text-primary: #111827;
+  --text-secondary: #4b5563;
+  --border-subtle: #e5e7eb;
+  --brand-primary: #0d9488;
+  --brand-hover: #0f766e;
 }
 
 .dark {
-  --bg-page: #0b0f19;
-  --bg-card: #111827;
-  --bg-muted: #1e293b;
+  --bg-page: #05070b;
+  --bg-card: #0c111d;
+  --bg-muted: #141b2d;
   --text-primary: #f8fafc;
   --text-secondary: #94a3b8;
-  --border-subtle: #1f2937;
-  --brand-primary: #6366f1;
-  --brand-hover: #818cf8;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --brand-primary: #14b8a6;
+  --brand-hover: #2dd4bf;
 }
 
 body {
   background-color: var(--bg-page);
+  background-image:
+    radial-gradient(at 0% 0%, rgba(20, 184, 166, 0.08) 0px, transparent 50%),
+    radial-gradient(at 100% 0%, rgba(245, 158, 11, 0.05) 0px, transparent 45%),
+    radial-gradient(at 50% 100%, rgba(16, 185, 129, 0.04) 0px, transparent 50%);
+  background-attachment: fixed;
   color: var(--text-primary);
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+.dark body {
+  background-image:
+    radial-gradient(at 0% 0%, rgba(20, 184, 166, 0.14) 0px, transparent 50%),
+    radial-gradient(at 100% 0%, rgba(56, 189, 248, 0.08) 0px, transparent 45%),
+    radial-gradient(at 50% 100%, rgba(16, 185, 129, 0.07) 0px, transparent 50%);
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(20, 184, 166, 0.55);
 }

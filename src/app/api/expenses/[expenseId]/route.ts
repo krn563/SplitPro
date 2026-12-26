@@ -3,6 +3,7 @@ import { badRequest, forbidden, handleApiError, notFound, ok } from '@/lib/api/r
 import { requireGroupMembership, requireUser } from '@/lib/auth/middleware';
 import { Expense } from '@/models/Expense';
 import { ExpenseSettlementAllocation } from '@/models/ExpenseSettlementAllocation';
+import { GroupMember } from '@/models/GroupMember';
 import { calculateSplits, validatePayerAllocations } from '@/services/split.service';
 import { getExpenseDebtsWithAllocations } from '@/services/settlement.service';
 import { logActivity, logAudit } from '@/services/notification.service';
@@ -81,19 +82,6 @@ export async function PATCH(
 
     await requireGroupMembership(expense.groupId.toString(), user._id.toString());
 
-    const settlementCount = await ExpenseSettlementAllocation.countDocuments({
-      expenseId: expense._id,
-      status: { $in: ['confirmed', 'pending'] },
-    });
-
-    if (settlementCount > 0 || expense.settlementStatus !== 'unpaid') {
-      return badRequest(
-        'Editing is disabled after a partial or complete settlement has been recorded.',
-        undefined,
-        'EXPENSE_HAS_SETTLEMENTS'
-      );
-    }
-
     const input = updateExpenseSchema.parse(await request.json());
 
     const isFinancialEdit =
@@ -101,6 +89,28 @@ export async function PATCH(
       input.payerAllocations !== undefined ||
       input.participantIds !== undefined ||
       input.splitType !== undefined;
+
+    const isDateOnlyEdit =
+      input.expenseDate !== undefined &&
+      input.title === undefined &&
+      input.description === undefined &&
+      input.notes === undefined &&
+      input.categoryName === undefined &&
+      input.tags === undefined &&
+      !isFinancialEdit;
+
+    const settlementCount = await ExpenseSettlementAllocation.countDocuments({
+      expenseId: expense._id,
+      status: { $in: ['confirmed', 'pending'] },
+    });
+
+    if (!isDateOnlyEdit && (settlementCount > 0 || expense.settlementStatus !== 'unpaid')) {
+      return badRequest(
+        'Editing is disabled after a partial or complete settlement has been recorded.',
+        undefined,
+        'EXPENSE_HAS_SETTLEMENTS'
+      );
+    }
 
     const prevAmount = expense.totalAmountMinor;
     const prevPayers = expense.payerAllocations.map((p) => ({
@@ -128,6 +138,18 @@ export async function PATCH(
       const nextParticipantIds =
         input.participantIds ??
         expense.participantAllocations.map((p) => p.userId.toString());
+
+      const allUserIds = Array.from(
+        new Set([...nextPayers.map((p) => p.userId), ...nextParticipantIds])
+      );
+      const activeMembers = await GroupMember.find({
+        groupId: expense.groupId,
+        userId: { $in: allUserIds },
+        status: 'active',
+      }).lean();
+      if (activeMembers.length !== allUserIds.length) {
+        return badRequest('All payers and participants must be active members of the group');
+      }
 
       const splitResult = calculateSplits({
         totalAmountMinor: nextAmount,

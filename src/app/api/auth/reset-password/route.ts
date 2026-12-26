@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { connectDB } from '@/lib/db/connection';
-import { badRequest, handleApiError, ok } from '@/lib/api/response';
+import { badRequest, handleApiError, ok, tooManyRequests } from '@/lib/api/response';
+import { checkRateLimit, getClientIp } from '@/lib/api/rate-limit';
 import { hashPassword, hashToken } from '@/lib/auth/session';
 import { AuthToken } from '@/models/AuthToken';
 import { User } from '@/models/User';
@@ -18,6 +19,11 @@ const resetSchema = z.object({
 
 export async function POST(request: Request) {
   try {
+    const ip = getClientIp(request);
+    const rl = checkRateLimit(`reset:${ip}`, 10, 60_000);
+    if (!rl.allowed) {
+      return tooManyRequests('Too many reset attempts. Please try again shortly.');
+    }
     const { token, newPassword } = resetSchema.parse(await request.json());
     await connectDB();
 

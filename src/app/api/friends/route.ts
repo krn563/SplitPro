@@ -82,11 +82,15 @@ export async function GET() {
     const activeGroupSet = new Set(allSharedGroupIds.map((id) => id.toString()));
 
     const [expenses, allocations] = await Promise.all([
-      Expense.find({ groupId: { $in: allSharedGroupIds }, status: 'active' }).lean(),
+      Expense.find({ groupId: { $in: allSharedGroupIds }, status: 'active' })
+        .select('_id groupId totalAmountMinor currency payerAllocations participantAllocations')
+        .lean(),
       ExpenseSettlementAllocation.find({
         groupId: { $in: allSharedGroupIds },
         status: { $in: ['confirmed', 'pending'] },
-      }).lean(),
+      })
+        .select('expenseId groupId payerId recipientId amountMinor status')
+        .lean(),
     ]);
 
     const friends = accepted.map((f) => {

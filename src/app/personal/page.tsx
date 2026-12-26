@@ -5,6 +5,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2, Wallet } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { Badge, Button, Card, EmptyState, Input, Modal, Select } from '@/components/ui/primitives';
+import { CategoryIcon } from '@/components/ui/CategoryIcon';
+import { ListSkeleton } from '@/components/ui/Skeleton';
 import { useApp } from '@/components/providers/AppProviders';
 import { apiFetch, formatCurrency, formatDate } from '@/lib/utils';
 import { toMinorUnits } from '@/lib/currency';
@@ -113,7 +115,7 @@ export default function PersonalFinancePage() {
         </div>
 
         {isLoading ? (
-          <Card className="p-8 text-center text-sm text-slate-500">Loading...</Card>
+          <ListSkeleton rows={5} />
         ) : items.length === 0 ? (
           <EmptyState
             icon={<Wallet className="w-6 h-6" />}
@@ -124,15 +126,18 @@ export default function PersonalFinancePage() {
         ) : (
           <div className="space-y-2.5">
             {items.map((item) => (
-              <Card key={item._id} className="p-4 flex items-center justify-between gap-4">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold">{item.title}</span>
-                    <Badge variant={item.type === 'income' ? 'success' : 'neutral'}>
-                      {item.categoryName}
-                    </Badge>
+              <Card key={item._id} className="p-4 hover:border-indigo-400 hover:shadow-md transition-all flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <CategoryIcon category={item.type === 'income' ? 'income' : item.categoryName} />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold truncate">{item.title}</span>
+                      <Badge variant={item.type === 'income' ? 'success' : 'neutral'}>
+                        {item.categoryName}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5">{formatDate(item.expenseDate)}</p>
                   </div>
-                  <p className="text-xs text-slate-500 mt-0.5">{formatDate(item.expenseDate)}</p>
                 </div>
                 <div className="flex items-center gap-3">
                   <span

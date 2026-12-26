@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -137,33 +137,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['notifications'] }),
   });
 
-  // Live real-time SSE sync — automatically refreshes active views without manual reload
-  useEffect(() => {
-    if (!user) return;
-    const es = new EventSource('/api/events');
-    const invalidateLive = () => {
-      qc.invalidateQueries({ queryKey: ['notifications'] });
-      qc.invalidateQueries({ queryKey: ['financial-summary'] });
-      qc.invalidateQueries({ queryKey: ['friends'] });
-      qc.invalidateQueries({ queryKey: ['friend-detail'] });
-      qc.invalidateQueries({ queryKey: ['groups'] });
-      qc.invalidateQueries({ queryKey: ['group'] });
-      qc.invalidateQueries({ queryKey: ['group-expenses'] });
-      qc.invalidateQueries({ queryKey: ['group-balances'] });
-      qc.invalidateQueries({ queryKey: ['group-outstanding'] });
-      qc.invalidateQueries({ queryKey: ['group-settlements'] });
-      qc.invalidateQueries({ queryKey: ['expense-detail'] });
-      qc.invalidateQueries({ queryKey: ['user-activity'] });
-      qc.invalidateQueries({ queryKey: ['pending-invitations'] });
-    };
-
-    es.addEventListener('sync', invalidateLive);
-    return () => {
-      es.removeEventListener('sync', invalidateLive);
-      es.close();
-    };
-  }, [user, qc]);
-
   if (loadingUser) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -193,18 +166,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       : NAV_ITEMS;
 
   return (
-    <div className="min-h-screen flex bg-slate-50 dark:bg-[#0b0f19]">
+    <div className="min-h-screen flex bg-transparent">
       {/* Desktop Sidebar */}
       <aside
         className={cn(
-          'hidden lg:flex flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/95 transition-all duration-200 sticky top-0 h-screen',
+          'hidden lg:flex flex-col border-r border-stone-200/80 dark:border-white/[0.07] bg-white/85 dark:bg-[#0a0f1a]/90 backdrop-blur-xl transition-all duration-200 sticky top-0 h-screen',
           collapsed ? 'w-[74px]' : 'w-64'
         )}
       >
-        <div className="h-16 flex items-center justify-between px-4 border-b border-slate-200 dark:border-slate-800">
+        <div className="h-16 flex items-center justify-between px-4 border-b border-stone-200/80 dark:border-white/[0.07]">
           {!collapsed && (
             <Link href="/dashboard" className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 flex items-center justify-center text-white font-bold text-sm shadow-sm">
+              <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-teal-500 to-emerald-600 flex items-center justify-center text-white font-bold text-sm shadow-sm shadow-teal-500/25">
                 S
               </div>
               <span className="font-bold text-lg tracking-tight text-slate-900 dark:text-white">
@@ -233,10 +206,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <Link
                   href={item.href}
                   className={cn(
-                    'flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors',
+                    'flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all',
                     active
-                      ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
-                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                      ? 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-md shadow-teal-500/20'
+                      : 'text-slate-600 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-white/[0.06]'
                   )}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
@@ -262,59 +235,104 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-950/60"
+            className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="relative w-72 bg-white dark:bg-slate-900 h-full flex flex-col p-4 z-10">
-            <div className="flex items-center justify-between mb-6">
-              <span className="font-bold text-lg">SplitPro</span>
-              <button onClick={() => setMobileOpen(false)}>
+          <aside className="relative w-72 max-w-[82vw] bg-white/95 dark:bg-[#0a0f1a]/95 backdrop-blur-xl border-r border-stone-200/80 dark:border-white/[0.08] shadow-2xl h-full flex flex-col p-4 z-10">
+            <div className="flex items-center justify-between pb-4 border-b border-stone-200/80 dark:border-white/[0.08]">
+              <Link
+                href="/dashboard"
+                onClick={() => setMobileOpen(false)}
+                className="flex items-center gap-2.5"
+              >
+                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-teal-500 to-emerald-600 flex items-center justify-center text-white font-bold text-sm shadow-sm shadow-teal-500/25">
+                  S
+                </div>
+                <span className="font-bold text-lg tracking-tight text-slate-900 dark:text-white">
+                  SplitPro
+                </span>
+              </Link>
+              <button
+                onClick={() => setMobileOpen(false)}
+                className="p-1.5 rounded-xl hover:bg-stone-100 dark:hover:bg-white/[0.08] text-slate-500 cursor-pointer"
+                aria-label="Close menu"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <nav className="flex-1 space-y-1">
+
+            {/* User Profile Card (non-clickable to avoid duplicating Settings link) */}
+            <div className="mt-3 mb-4 p-2.5 rounded-2xl bg-stone-100/80 dark:bg-white/[0.04] border border-stone-200/70 dark:border-white/[0.06] flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-teal-500 to-emerald-600 text-white font-bold text-sm flex items-center justify-center shrink-0">
+                {user.name.slice(0, 1).toUpperCase()}
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                  {user.name}
+                </p>
+                <p className="text-[11px] text-slate-500 truncate">@{user.username}</p>
+              </div>
+            </div>
+
+            <nav className="flex-1 space-y-1 overflow-y-auto pr-1">
               {navList.map((item) => {
                 const active = pathname === item.href || pathname.startsWith(item.href + '/');
                 const Icon = item.icon;
                 return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={() => setMobileOpen(false)}
-                    className={cn(
-                      'flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium',
-                      active
-                        ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
-                        : 'text-slate-600 dark:text-slate-400'
+                  <React.Fragment key={item.href}>
+                    {item.href === '/personal' && (
+                      <div className="my-2.5 border-t border-stone-200/80 dark:border-white/[0.08]" />
                     )}
-                  >
-                    <Icon className="w-4 h-4" />
-                    <span>{item.label}</span>
-                  </Link>
+                    <Link
+                      href={item.href}
+                      onClick={() => setMobileOpen(false)}
+                      className={cn(
+                        'flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all',
+                        active
+                          ? 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-md shadow-teal-500/20'
+                          : 'text-slate-600 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-white/[0.06]'
+                      )}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span>{item.label}</span>
+                    </Link>
+                  </React.Fragment>
                 );
               })}
             </nav>
-            <button
-              onClick={() => logout(false)}
-              className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-red-600"
-            >
-              <LogOut className="w-4 h-4" />
-              <span>Log out</span>
-            </button>
+
+            <div className="pt-3 mt-2 border-t border-stone-200/80 dark:border-white/[0.08]">
+              <button
+                onClick={() => logout(false)}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+              >
+                <LogOut className="w-4 h-4 shrink-0" />
+                <span>Log out</span>
+              </button>
+            </div>
           </aside>
         </div>
       )}
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 border-b border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md sticky top-0 z-30 px-4 lg:px-8 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+        <header className="h-16 border-b border-stone-200/80 dark:border-white/[0.07] bg-white/80 dark:bg-[#0a0f1a]/80 backdrop-blur-xl sticky top-0 z-30 px-4 lg:px-8 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5">
             <button
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="lg:hidden p-2 rounded-xl border border-stone-200/80 dark:border-white/[0.1] bg-white/80 dark:bg-white/[0.04] hover:bg-stone-100 dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-200 transition cursor-pointer"
+              aria-label="Open menu"
             >
               <Menu className="w-5 h-5" />
             </button>
+            <Link href="/dashboard" className="lg:hidden flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-teal-500 to-emerald-600 flex items-center justify-center text-white font-bold text-xs shadow-sm">
+                S
+              </div>
+              <span className="font-bold text-base tracking-tight text-slate-900 dark:text-white">
+                SplitPro
+              </span>
+            </Link>
             <span className="text-sm font-medium text-slate-500 dark:text-slate-400 hidden sm:inline">
               Welcome back, <strong className="text-slate-900 dark:text-white">{user.name}</strong>
             </span>
@@ -354,7 +372,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               <Bell className="w-5 h-5" />
               {(notifData?.unreadCount ?? 0) > 0 && (
-                <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center">
+                <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-teal-600 text-white text-[10px] font-bold flex items-center justify-center">
                   {notifData?.unreadCount}
                 </span>
               )}
@@ -398,7 +416,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             <Link
               href="/settings"
-              className="w-9 h-9 rounded-xl bg-indigo-600 text-white font-semibold text-sm flex items-center justify-center"
+              className="w-9 h-9 rounded-xl bg-gradient-to-br from-teal-500 to-emerald-600 text-white font-semibold text-sm flex items-center justify-center shadow-sm shadow-teal-500/20"
               title={user.name}
             >
               {user.name.slice(0, 1).toUpperCase()}
@@ -410,27 +428,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {children}
         </main>
 
-        {/* Mobile Bottom Navigation */}
-        <nav className="lg:hidden fixed bottom-0 inset-x-0 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center justify-around h-16 z-30">
+        {/* Floating Mobile Bottom Dock */}
+        <nav className="lg:hidden fixed bottom-2.5 inset-x-3 rounded-2xl bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border border-slate-200/80 dark:border-slate-700/80 shadow-xl flex items-center justify-around h-14 z-30 px-1">
           {[
             { href: '/dashboard', label: 'Home', icon: LayoutDashboard },
+            { href: '/friends', label: 'Friends', icon: UserCheck },
             { href: '/groups', label: 'Groups', icon: Users },
             { href: '/expenses', label: 'Expenses', icon: Receipt },
-            { href: '/settlements', label: 'Settle', icon: ArrowLeftRight },
             { href: '/analytics', label: 'Charts', icon: BarChart3 },
           ].map((item) => {
-            const active = pathname === item.href;
+            const active = pathname === item.href || pathname.startsWith(item.href + '/');
             const Icon = item.icon;
             return (
               <Link
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  'flex flex-col items-center gap-0.5 text-[11px] font-medium',
-                  active ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500'
+                  'flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-xl text-[10px] font-medium transition-all',
+                  active
+                    ? 'text-teal-600 dark:text-teal-400 bg-teal-50/80 dark:bg-teal-500/15'
+                    : 'text-slate-500'
                 )}
               >
-                <Icon className="w-5 h-5" />
+                <Icon className="w-4 h-4" />
                 <span>{item.label}</span>
               </Link>
             );

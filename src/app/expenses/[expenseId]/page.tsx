@@ -4,11 +4,12 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Bell, Copy, MessageSquare, Trash2 } from 'lucide-react';
+import { ArrowLeft, Bell, CalendarClock, Copy, MessageSquare, Trash2 } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { Badge, Button, Card, Input, Modal } from '@/components/ui/primitives';
+import { DateTime12hInput } from '@/components/ui/DateTime12hInput';
 import { useApp } from '@/components/providers/AppProviders';
-import { apiFetch, formatCurrency, formatDate } from '@/lib/utils';
+import { apiFetch, formatCurrency, formatDate, formatDateTime } from '@/lib/utils';
 import type { CurrencyCode } from '@/types';
 
 export default function ExpenseDetailPage() {
@@ -18,6 +19,8 @@ export default function ExpenseDetailPage() {
   const qc = useQueryClient();
   const [commentText, setCommentText] = useState('');
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [editDateOpen, setEditDateOpen] = useState(false);
+  const [editDateIso, setEditDateIso] = useState('');
 
   const { data, isLoading } = useQuery({
     queryKey: ['expense-detail', expenseId],
@@ -136,11 +139,51 @@ export default function ExpenseDetailPage() {
     onError: (err: Error) => toast(err.message, 'error'),
   });
 
+  const updateDate = useMutation({
+    mutationFn: () =>
+      apiFetch(`/api/expenses/${expenseId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ expenseDate: editDateIso }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['expense-detail', expenseId] });
+      qc.invalidateQueries({ queryKey: ['group-expenses'] });
+      qc.invalidateQueries({ queryKey: ['all-expenses'] });
+      qc.invalidateQueries({ queryKey: ['friend-detail'] });
+      setEditDateOpen(false);
+      toast('Expense date & time updated!', 'success');
+    },
+    onError: (err: Error) => toast(err.message, 'error'),
+  });
+
   if (isLoading || !data) {
     return (
       <AppShell>
         <div className="p-8 text-center text-slate-500">Loading expense details...</div>
-      </AppShell>
+        <Modal
+        open={editDateOpen}
+        onClose={() => setEditDateOpen(false)}
+        title="Modify Expense Date & Time"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            updateDate.mutate();
+          }}
+          className="space-y-4"
+        >
+          <DateTime12hInput value={editDateIso} onChange={setEditDateIso} defaultCalendarOpen />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setEditDateOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={updateDate.isPending}>
+              {updateDate.isPending ? 'Saving...' : 'Update Date'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </AppShell>
     );
   }
 
@@ -175,8 +218,19 @@ export default function ExpenseDetailPage() {
                 {exp.settlementStatus.replace('_', ' ')}
               </Badge>
             </div>
-            <p className="text-sm text-slate-500 mt-1">
-              {formatDate(exp.expenseDate)} &bull; Split method: {exp.splitType}
+            <p className="text-sm text-slate-500 mt-1 flex items-center gap-2 flex-wrap">
+              <span>{formatDateTime(exp.expenseDate)}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditDateIso(new Date(exp.expenseDate).toISOString());
+                  setEditDateOpen(true);
+                }}
+                className="inline-flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+              >
+                <CalendarClock className="w-3.5 h-3.5" /> Edit Date
+              </button>
+              <span>&bull; Split method: {exp.splitType}</span>
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -334,6 +388,29 @@ export default function ExpenseDetailPage() {
             </Button>
           </div>
         </div>
+      </Modal>
+      <Modal
+        open={editDateOpen}
+        onClose={() => setEditDateOpen(false)}
+        title="Modify Expense Date & Time"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            updateDate.mutate();
+          }}
+          className="space-y-4"
+        >
+          <DateTime12hInput value={editDateIso} onChange={setEditDateIso} defaultCalendarOpen />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setEditDateOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={updateDate.isPending}>
+              {updateDate.isPending ? 'Saving...' : 'Update Date'}
+            </Button>
+          </div>
+        </form>
       </Modal>
     </AppShell>
   );

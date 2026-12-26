@@ -12,6 +12,7 @@ export interface AuthUser {
   username: string;
   email: string;
   avatar?: string;
+  upiId?: string;
   preferredCurrency: CurrencyCode;
   role: 'user' | 'admin';
   preferences?: {
@@ -50,7 +51,9 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       new QueryClient({
         defaultOptions: {
           queries: {
-            staleTime: 20_000,
+            staleTime: 60_000,
+            gcTime: 10 * 60_000,
+            refetchOnWindowFocus: false,
             retry: 1,
           },
         },
@@ -84,11 +87,21 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       if (res.ok) {
         const json = await res.json();
         setUser(json.data.user);
+        try {
+          localStorage.setItem('splitpro_user', JSON.stringify(json.data.user));
+        } catch {
+          // Ignore storage quota errors
+        }
       } else {
         setUser(null);
+        try {
+          localStorage.removeItem('splitpro_user');
+        } catch {
+          // Ignore
+        }
       }
     } catch {
-      setUser(null);
+      // Keep cached user if offline; only clear if we had no user
     } finally {
       setLoadingUser(false);
     }
@@ -102,6 +115,11 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
         body: JSON.stringify({ allDevices }),
       });
       setUser(null);
+      try {
+        localStorage.removeItem('splitpro_user');
+      } catch {
+        // Ignore
+      }
       queryClient.clear();
       window.location.href = '/login';
     },
@@ -123,11 +141,98 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     const saved = (localStorage.getItem('splitpro_theme') as ThemeMode) || 'system';
     setThemeState(saved);
     applyTheme(saved);
+    try {
+      const cachedUser = localStorage.getItem('splitpro_user');
+      if (cachedUser) {
+        setUser(JSON.parse(cachedUser) as AuthUser);
+        setLoadingUser(false);
+      }
+    } catch {
+      // Ignore invalid JSON
+    }
     refreshUser();
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     }
   }, [applyTheme, refreshUser]);
+
+  // Persistent real-time SSE sync at provider level (survives page navigation without reconnecting)
+  useEffect(() => {
+    if (!user) return;
+    let es: EventSource | null = null;
+
+    const invalidateLive = (event: MessageEvent) => {
+      let payload: { type?: string; groupId?: string; entityId?: string } = {};
+      try {
+        if (event.data) payload = JSON.parse(event.data);
+      } catch {
+        // Ignore malformed SSE payload
+      }
+
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      queryClient.invalidateQueries({ queryKey: ['financial-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['user-activity'] });
+
+      if (payload.groupId) {
+        queryClient.invalidateQueries({ queryKey: ['groups'] });
+        queryClient.invalidateQueries({ queryKey: ['group', payload.groupId] });
+        queryClient.invalidateQueries({ queryKey: ['group-expenses', payload.groupId] });
+        queryClient.invalidateQueries({ queryKey: ['group-balances', payload.groupId] });
+        queryClient.invalidateQueries({ queryKey: ['group-outstanding', payload.groupId] });
+        queryClient.invalidateQueries({ queryKey: ['group-settlements', payload.groupId] });
+      }
+
+      if (payload.entityId) {
+        queryClient.invalidateQueries({ queryKey: ['expense-detail', payload.entityId] });
+      }
+
+      const t = payload.type ?? '';
+      if (
+        !payload.groupId ||
+        t.startsWith('friend_') ||
+        t.startsWith('direct_expense_') ||
+        t === 'payment_reminder'
+      ) {
+        queryClient.invalidateQueries({ queryKey: ['friends'] });
+        queryClient.invalidateQueries({ queryKey: ['friend-detail'] });
+      }
+
+      if (t === 'group_invitation' || t === 'invitation_accepted') {
+        queryClient.invalidateQueries({ queryKey: ['pending-invitations'] });
+        queryClient.invalidateQueries({ queryKey: ['groups'] });
+      }
+    };
+
+    const connect = () => {
+      if (es || document.visibilityState === 'hidden') return;
+      es = new EventSource('/api/events');
+      es.addEventListener('sync', invalidateLive as EventListener);
+    };
+
+    const disconnect = () => {
+      if (!es) return;
+      es.removeEventListener('sync', invalidateLive as EventListener);
+      es.close();
+      es = null;
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        connect();
+        queryClient.invalidateQueries({ queryKey: ['notifications'] });
+        queryClient.invalidateQueries({ queryKey: ['financial-summary'] });
+      } else {
+        disconnect();
+      }
+    };
+
+    connect();
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      disconnect();
+    };
+  }, [user, queryClient]);
 
   return (
     <QueryClientProvider client={queryClient}>

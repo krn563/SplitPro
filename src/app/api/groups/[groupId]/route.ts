@@ -18,12 +18,13 @@ export async function GET(
     const { groupId } = await context.params;
     const membership = await requireGroupMembership(groupId, user._id.toString());
 
-    const group = await Group.findById(groupId).lean();
+    const [group, members] = await Promise.all([
+      Group.findById(groupId).lean(),
+      GroupMember.find({ groupId, status: 'active' })
+        .populate('userId', 'name username email avatar preferredCurrency upiId')
+        .lean(),
+    ]);
     if (!group) return notFound('Group not found');
-
-    const members = await GroupMember.find({ groupId, status: 'active' })
-      .populate('userId', 'name username email avatar preferredCurrency')
-      .lean();
 
     return ok({
       group: { ...group, id: group._id.toString(), myRole: membership.role },

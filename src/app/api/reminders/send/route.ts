@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { connectDB } from '@/lib/db/connection';
-import { badRequest, handleApiError, ok } from '@/lib/api/response';
+import { badRequest, handleApiError, ok, tooManyRequests } from '@/lib/api/response';
+import { checkRateLimit } from '@/lib/api/rate-limit';
 import { requireUser } from '@/lib/auth/middleware';
 import { formatMoney } from '@/lib/currency';
 import { Expense } from '@/models/Expense';
@@ -19,6 +20,10 @@ const sendReminderSchema = z.object({
 export async function POST(request: Request) {
   try {
     const { user } = await requireUser();
+    const rl = checkRateLimit(`remind:${user._id.toString()}`, 20, 60_000);
+    if (!rl.allowed) {
+      return tooManyRequests('Too many reminders sent. Please wait a minute.');
+    }
     const input = sendReminderSchema.parse(await request.json());
     await connectDB();
 

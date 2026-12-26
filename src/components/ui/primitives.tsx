@@ -8,16 +8,15 @@ import { cn } from '@/lib/utils';
 export function Card({
   className,
   children,
-}: {
-  className?: string;
-  children: React.ReactNode;
-}) {
+  ...props
+}: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       className={cn(
-        'rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/90 shadow-sm',
+        'rounded-2xl border border-stone-200/90 dark:border-white/[0.08] bg-white/95 dark:bg-[#0c111d]/85 dark:backdrop-blur-md shadow-xs transition-all',
         className
       )}
+      {...props}
     >
       {children}
     </div>
@@ -34,14 +33,16 @@ export function Button({
   size?: 'sm' | 'md' | 'lg';
 }) {
   const variants = {
-    primary: 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm',
+    primary:
+      'bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white shadow-sm shadow-teal-500/20',
     secondary:
-      'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100',
+      'bg-stone-100 hover:bg-stone-200 dark:bg-white/[0.07] dark:hover:bg-white/[0.12] text-slate-900 dark:text-slate-100',
     outline:
-      'border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200',
-    ghost: 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300',
-    danger: 'bg-red-600 hover:bg-red-700 text-white shadow-sm',
-    success: 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm',
+      'border border-stone-200 dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.03] hover:bg-stone-50 dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-200',
+    ghost: 'hover:bg-stone-100 dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-300',
+    danger: 'bg-rose-600 hover:bg-rose-700 text-white shadow-sm shadow-rose-500/20',
+    success:
+      'bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white shadow-sm shadow-emerald-500/20',
   };
   const sizes = {
     sm: 'h-8 px-3 text-xs rounded-lg',
@@ -52,7 +53,7 @@ export function Button({
   return (
     <button
       className={cn(
-        'inline-flex items-center justify-center gap-2 font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none cursor-pointer',
+        'inline-flex items-center justify-center gap-2 font-medium transition-all active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none cursor-pointer',
         variants[variant],
         sizes[size],
         className
@@ -69,7 +70,7 @@ export function Input({
   return (
     <input
       className={cn(
-        'w-full h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500 transition',
+        'w-full h-10 rounded-xl border border-stone-200 dark:border-white/[0.1] bg-white dark:bg-[#080c15] px-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/40 focus:border-teal-500 transition',
         className
       )}
       {...props}
@@ -110,7 +111,7 @@ export function Select({
   return (
     <select
       className={cn(
-        'w-full h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500 transition',
+        'w-full h-10 rounded-xl border border-stone-200 dark:border-white/[0.1] bg-white dark:bg-[#080c15] px-3 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/40 focus:border-teal-500 transition',
         className
       )}
       {...props}
@@ -134,7 +135,7 @@ export function Badge({
     success: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800',
     danger: 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300 border border-red-200 dark:border-red-800',
     warning: 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800',
-    indigo: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800',
+    indigo: 'bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 border border-teal-200 dark:border-teal-800',
   };
   return (
     <span

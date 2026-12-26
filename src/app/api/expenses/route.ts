@@ -36,15 +36,17 @@ export async function GET(request: Request) {
     if (category) filter.categoryName = category;
     if (settlementStatus) filter.settlementStatus = settlementStatus;
     if (search) {
+      const safeSearch = search.slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       filter.$or = [
-        { title: { $regex: search, $options: 'i' } },
-        { description: { $regex: search, $options: 'i' } },
-        { tags: { $regex: search, $options: 'i' } },
+        { title: { $regex: safeSearch, $options: 'i' } },
+        { description: { $regex: safeSearch, $options: 'i' } },
+        { tags: { $regex: safeSearch, $options: 'i' } },
       ];
     }
 
     const [expenses, total] = await Promise.all([
       Expense.find(filter)
+        .select('-history -items')
         .sort({ expenseDate: -1, createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)

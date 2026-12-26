@@ -19,18 +19,22 @@ export async function requireUser(): Promise<AuthContext> {
 
   await connectDB();
 
-  const session = await Session.findOne({
-    tokenId: payload.sessionId,
-    userId: payload.userId,
-    revokedAt: { $exists: false },
-    expiresAt: { $gt: new Date() },
-  }).lean();
+  const [session, user] = await Promise.all([
+    Session.findOne({
+      tokenId: payload.sessionId,
+      userId: payload.userId,
+      revokedAt: { $exists: false },
+      expiresAt: { $gt: new Date() },
+    })
+      .select('_id')
+      .lean(),
+    User.findById(payload.userId).select('-passwordHash'),
+  ]);
 
   if (!session) {
     throw new AppError('Session expired or revoked', 401, 'SESSION_INVALID');
   }
 
-  const user = await User.findById(payload.userId);
   if (!user || user.accountStatus !== 'active') {
     throw new AppError('Account is not active', 403, 'ACCOUNT_INACTIVE');
   }

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { Badge, Button, Card, EmptyState, Input, Modal, Select } from '@/components/ui/primitives';
+import { ListSkeleton } from '@/components/ui/Skeleton';
 import { useApp } from '@/components/providers/AppProviders';
 import { apiFetch, formatCurrency, formatDate } from '@/lib/utils';
 import { toMinorUnits } from '@/lib/currency';
@@ -372,7 +373,7 @@ export default function RecurringPage() {
         </div>
 
         {isLoading ? (
-          <Card className="p-8 text-center text-sm text-slate-500">Loading...</Card>
+          <ListSkeleton rows={4} />
         ) : (data?.items ?? []).length === 0 ? (
           <EmptyState
             icon={<Repeat className="w-6 h-6" />}

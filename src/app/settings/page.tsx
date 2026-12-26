@@ -4,10 +4,9 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BellRing, Download, LogOut } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
-import { Badge, Button, Card, Input, PasswordInput, Select } from '@/components/ui/primitives';
+import { Badge, Button, Card, Input, PasswordInput } from '@/components/ui/primitives';
 import { useApp, type ThemeMode } from '@/components/providers/AppProviders';
 import { apiFetch } from '@/lib/utils';
-import type { CurrencyCode } from '@/types';
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -24,7 +23,7 @@ export default function SettingsPage() {
   const { user, refreshUser, logout, theme, setTheme, toast } = useApp();
   const qc = useQueryClient();
   const [name, setName] = useState(user?.name ?? '');
-  const [currency, setCurrency] = useState(user?.preferredCurrency ?? 'INR');
+  const [upiId, setUpiId] = useState(user?.upiId ?? '');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [pushBusy, setPushBusy] = useState(false);
@@ -139,7 +138,7 @@ export default function SettingsPage() {
     mutationFn: () =>
       apiFetch('/api/users/me', {
         method: 'PATCH',
-        body: JSON.stringify({ name, preferredCurrency: currency }),
+        body: JSON.stringify({ name, upiId, preferredCurrency: 'INR' }),
       }),
     onSuccess: async () => {
       await refreshUser();
@@ -173,25 +172,23 @@ export default function SettingsPage() {
         </div>
 
         <Card className="p-6 space-y-4">
-          <h2 className="font-semibold text-lg">Profile &amp; Currency</h2>
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium mb-1">Full Name</label>
-              <Input value={name} onChange={(e) => setName(e.target.value)} />
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1">Preferred Currency</label>
-              <Select value={currency} onChange={(e) => setCurrency(e.target.value as CurrencyCode)}>
-                <option value="INR">INR (₹)</option>
-                <option value="USD">USD ($)</option>
-                <option value="EUR">EUR (€)</option>
-                <option value="GBP">GBP (£)</option>
-                <option value="CAD">CAD (CA$)</option>
-                <option value="AUD">AUD (A$)</option>
-                <option value="SGD">SGD (S$)</option>
-                <option value="AED">AED</option>
-              </Select>
-            </div>
+          <h2 className="font-semibold text-lg">Profile &amp; UPI</h2>
+          <div>
+            <label className="block text-sm font-medium mb-1">Full Name</label>
+            <Input value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div>
+            <label className="block text-sm font-medium mb-1">
+              UPI ID <span className="text-xs text-slate-400 font-normal">(for receiving payments)</span>
+            </label>
+            <Input
+              value={upiId}
+              onChange={(e) => setUpiId(e.target.value)}
+              placeholder="e.g., yourname@okicici or 9876543210@ybl"
+            />
+            <p className="text-xs text-slate-500 mt-1">
+              Friends &amp; group members can tap &ldquo;Pay via UPI&rdquo; or scan your QR code when settling with you.
+            </p>
           </div>
           <Button onClick={() => updateProfile.mutate()} disabled={updateProfile.isPending}>
             Save Profile

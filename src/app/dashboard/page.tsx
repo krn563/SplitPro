@@ -10,6 +10,7 @@ import {
   Clock,
   Layers,
   LayoutGrid,
+  Menu,
   Plus,
   Receipt,
   TrendingUp,
@@ -19,10 +20,11 @@ import {
 import { AppShell } from '@/components/layout/AppShell';
 import { Badge, Button, Card, EmptyState, Modal, Select } from '@/components/ui/primitives';
 import { apiFetch, formatCurrency, formatRelativeTime } from '@/lib/utils';
+import { GroupIcon } from '@/components/ui/CategoryIcon';
 import { PendingInvitationsBanner } from '@/components/groups/PendingInvitationsBanner';
 import type { CurrencyCode } from '@/types';
 
-type DashboardStyle = 'bento' | 'minimal' | 'classic' | 'split';
+type DashboardStyle = 'fluid' | 'bento' | 'minimal' | 'classic' | 'split';
 
 interface BreakdownRow {
   expenseId: string;
@@ -64,12 +66,19 @@ interface FinancialSummaryResponse {
 
 export default function DashboardPage() {
   const [range, setRange] = useState('this_month');
-  const [dashStyle, setDashStyle] = useState<DashboardStyle>('bento');
+  const [dashStyle, setDashStyle] = useState<DashboardStyle>('fluid');
+  const [styleMenuOpen, setStyleMenuOpen] = useState(false);
   const [breakdownModal, setBreakdownModal] = useState<'you_owe' | 'owed_to_you' | null>(null);
 
   useEffect(() => {
     const saved = localStorage.getItem('splitpro_dash_style') as DashboardStyle | null;
-    if (saved === 'bento' || saved === 'minimal' || saved === 'classic' || saved === 'split') {
+    if (
+      saved === 'fluid' ||
+      saved === 'bento' ||
+      saved === 'minimal' ||
+      saved === 'classic' ||
+      saved === 'split'
+    ) {
       setDashStyle(saved);
     }
   }, []);
@@ -137,22 +146,47 @@ export default function DashboardPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <div className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 text-xs w-full sm:w-auto justify-between sm:justify-start overflow-x-auto">
-              <LayoutGrid className="w-3.5 h-3.5 text-indigo-600 mx-1.5 shrink-0" />
-              {(['bento', 'minimal', 'classic', 'split'] as DashboardStyle[]).map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => selectStyle(st)}
-                  className={`px-2.5 py-1 rounded-lg capitalize font-medium transition cursor-pointer shrink-0 ${
-                    dashStyle === st
-                      ? 'bg-indigo-600 text-white'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {st}
-                </button>
-              ))}
+            <div className="relative">
+              <Button
+                type="button"
+                variant="outline"
+                size="md"
+                onClick={() => setStyleMenuOpen((o) => !o)}
+                title="Choose dashboard view"
+              >
+                <Menu className="w-4 h-4 text-teal-600" />
+                <span className="capitalize">{dashStyle}</span>
+              </Button>
+              {styleMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => setStyleMenuOpen(false)}
+                  />
+                  <div className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-44 rounded-2xl border border-stone-200 dark:border-white/[0.1] bg-white dark:bg-[#0c111d] shadow-2xl p-1.5 z-40">
+                    <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      Dashboard View
+                    </p>
+                    {(['fluid', 'bento', 'minimal', 'classic', 'split'] as DashboardStyle[]).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => {
+                          selectStyle(st);
+                          setStyleMenuOpen(false);
+                        }}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs capitalize font-medium transition cursor-pointer ${
+                          dashStyle === st
+                            ? 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white'
+                            : 'text-slate-700 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-white/[0.06]'
+                        }`}
+                      >
+                        {st}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
             <Select value={range} onChange={(e) => setRange(e.target.value)} className="flex-1 sm:flex-none sm:w-36">
               <option value="today">Today</option>
@@ -166,15 +200,177 @@ export default function DashboardPage() {
                 <Plus className="w-4 h-4" /> New Group
               </Button>
             </Link>
-            <Link href="/friends" className="flex-1 sm:flex-none">
-              <Button variant="outline" size="md" className="w-full sm:w-auto">
-                <Layers className="w-4 h-4" /> Friends
-              </Button>
-            </Link>
           </div>
         </div>
 
         <PendingInvitationsBanner />
+
+        {/* STYLE 0: FLUID (Open, Non-Boxy Fintech Canvas) */}
+        {dashStyle === 'fluid' && (
+          <div className="space-y-8">
+            {/* Open Gradient Balance Canvas */}
+            <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-teal-950 to-emerald-950 text-white p-6 sm:p-8 shadow-xl shadow-teal-950/20 border border-teal-500/20">
+              <div className="pointer-events-none absolute -top-20 -right-16 w-64 h-64 rounded-full bg-teal-400/15 blur-3xl" />
+              <div className="pointer-events-none absolute -bottom-24 -left-12 w-56 h-56 rounded-full bg-emerald-400/15 blur-3xl" />
+
+              <div className="relative flex flex-col md:flex-row md:items-end justify-between gap-6">
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-widest text-teal-200/80">
+                    Net Balance
+                  </p>
+                  <p className="text-4xl sm:text-5xl font-extrabold tracking-tight mt-1 tabular-nums">
+                    {isLoading ? '—' : formatCurrency(s?.netBalanceMinor ?? 0, cur, true)}
+                  </p>
+                  <p className="text-xs text-teal-100/75 mt-2">
+                    {s?.activeGroupsCount ?? 0} active groups &bull;{' '}
+                    {s?.pendingSettlementsCount ?? 0} pending settlements
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setBreakdownModal('owed_to_you')}
+                    className="px-4 py-3 rounded-2xl bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/10 text-left transition cursor-pointer"
+                  >
+                    <p className="text-[11px] text-teal-100/80">Owed to You</p>
+                    <p className="text-lg font-bold text-emerald-300 tabular-nums">
+                      {isLoading ? '—' : formatCurrency(owedVal, cur)}
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBreakdownModal('you_owe')}
+                    className="px-4 py-3 rounded-2xl bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/10 text-left transition cursor-pointer"
+                  >
+                    <p className="text-[11px] text-teal-100/80">You Owe</p>
+                    <p className="text-lg font-bold text-rose-300 tabular-nums">
+                      {isLoading ? '—' : formatCurrency(oweVal, cur)}
+                    </p>
+                  </button>
+                </div>
+              </div>
+
+              {totalVolume > 0 && (
+                <div className="relative mt-6 space-y-1.5">
+                  <div className="h-1.5 w-full rounded-full bg-white/15 overflow-hidden flex">
+                    <div
+                      className="h-full bg-emerald-400 transition-all duration-500"
+                      style={{ width: `${owedPct}%` }}
+                    />
+                    <div
+                      className="h-full bg-rose-400 transition-all duration-500"
+                      style={{ width: `${100 - owedPct}%` }}
+                    />
+                  </div>
+                  <div className="flex justify-between text-[11px] text-teal-100/75">
+                    <span>Receivable {owedPct}%</span>
+                    <span>Payable {100 - owedPct}%</span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Borderless Fluid Stat Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 sm:gap-8 px-2 py-3 border-y border-slate-200/70 dark:border-slate-800/70">
+              <div>
+                <p className="text-xs text-slate-500">My Group Spend</p>
+                <p className="text-lg sm:text-xl font-bold mt-0.5 tabular-nums">
+                  {isLoading ? '—' : formatCurrency(s?.totalGroupExpensesMinor ?? 0, cur)}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500">Personal Spend</p>
+                <p className="text-lg sm:text-xl font-bold mt-0.5 tabular-nums">
+                  {isLoading ? '—' : formatCurrency(s?.personalSpendingMinor ?? 0, cur)}
+                </p>
+              </div>
+              <div className="col-span-2 sm:col-span-1">
+                <p className="text-xs text-slate-500">Partial / Pending</p>
+                <p className="text-lg sm:text-xl font-bold mt-0.5 tabular-nums">
+                  {s?.partiallySettledExpensesCount ?? 0} / {s?.pendingSettlementsCount ?? 0}
+                </p>
+              </div>
+            </div>
+
+            {/* Open 2-Column Groups & Activity Timeline (No Boxes) */}
+            <div className="grid lg:grid-cols-2 gap-8">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between px-1">
+                  <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
+                    Your Groups
+                  </h2>
+                  <Link href="/groups" className="text-xs font-medium text-indigo-600 hover:underline">
+                    View all
+                  </Link>
+                </div>
+                {(data?.groups ?? []).length === 0 ? (
+                  <p className="text-sm text-slate-500 px-1 py-4">No active groups yet.</p>
+                ) : (
+                  <div className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
+                    {data?.groups.map((g) => (
+                      <Link
+                        key={g.id}
+                        href={`/groups/${g.id}`}
+                        className="flex items-center justify-between gap-3 py-3.5 px-2 rounded-xl hover:bg-white/70 dark:hover:bg-slate-900/60 transition"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <GroupIcon category={g.category} />
+                          <div className="min-w-0">
+                            <p className="font-semibold text-sm truncate">{g.name}</p>
+                            <p className="text-xs text-slate-500">
+                              {g.memberCount} members &bull;{' '}
+                              {formatCurrency(g.totalSpendingMinor, g.defaultCurrency)}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`text-sm font-bold shrink-0 ${
+                            g.userBalanceMinor > 0
+                              ? 'text-emerald-600'
+                              : g.userBalanceMinor < 0
+                              ? 'text-rose-600'
+                              : 'text-slate-400'
+                          }`}
+                        >
+                          {g.userBalanceMinor === 0
+                            ? 'Settled'
+                            : formatCurrency(g.userBalanceMinor, g.defaultCurrency, true)}
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex items-center justify-between px-1">
+                  <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
+                    Recent Activity
+                  </h2>
+                </div>
+                {(activityData?.items ?? []).length === 0 ? (
+                  <p className="text-sm text-slate-500 px-1 py-4">No recent activity yet.</p>
+                ) : (
+                  <div className="relative pl-5 space-y-5 before:content-[''] before:absolute before:left-[7px] before:top-2 before:bottom-2 before:w-px before:bg-slate-200 dark:before:bg-slate-800">
+                    {activityData?.items.map((act) => (
+                      <div key={act._id} className="relative">
+                        <span className="absolute -left-[18px] top-1.5 w-2.5 h-2.5 rounded-full bg-indigo-500 ring-4 ring-slate-50 dark:ring-slate-950" />
+                        <p className="text-sm text-slate-800 dark:text-slate-200 leading-snug">
+                          {act.summary}
+                        </p>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          {formatRelativeTime(act.createdAt)}
+                          {act.groupId?.name ? ` • ${act.groupId.name}` : ''}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* STYLE 1: BENTO (Boxy Architectural Grid) */}
         {dashStyle === 'bento' && (
@@ -589,9 +785,10 @@ export default function DashboardPage() {
           </Card>
         )}
 
-        {/* Groups & Activity */}
-        <div className="grid lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 space-y-4">
+        {/* Groups & Activity (for non-fluid styles; fluid renders its own open layout above) */}
+        {dashStyle !== 'fluid' && (
+          <div className="grid lg:grid-cols-2 gap-6 items-start">
+            <div className="space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold">Your Groups</h2>
               <Link href="/groups" className="text-sm font-medium text-indigo-600 hover:underline">
@@ -610,13 +807,13 @@ export default function DashboardPage() {
                 }
               />
             ) : (
-              <div className="grid sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
                 {data?.groups.map((g) => (
                   <Link key={g.id} href={`/groups/${g.id}`}>
-                    <Card className="p-5 rounded-xl hover:border-indigo-400 transition h-full flex flex-col justify-between">
+                    <Card className="p-4 rounded-2xl hover:border-teal-400 transition h-full flex flex-col justify-between">
                       <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <h3 className="font-semibold text-base">{g.name}</h3>
+                        <div className="min-w-0">
+                          <h3 className="font-semibold text-base truncate">{g.name}</h3>
                           <p className="text-xs text-slate-500 capitalize mt-0.5">
                             {g.category} &bull; {g.memberCount} members
                           </p>
@@ -629,6 +826,7 @@ export default function DashboardPage() {
                               ? 'danger'
                               : 'neutral'
                           }
+                          className="shrink-0"
                         >
                           {g.userBalanceMinor === 0
                             ? 'Settled'
@@ -677,7 +875,8 @@ export default function DashboardPage() {
               )}
             </Card>
           </div>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* You Owe / Owed to You Breakdown Modal */}
