@@ -15,7 +15,9 @@ export async function GET() {
     const memberships = await GroupMember.find({
       userId: user._id,
       status: 'active',
-    }).lean();
+    })
+      .select('groupId')
+      .lean();
     const groupIds = memberships.map((m) => m.groupId);
 
     const budgets = await Budget.find({
@@ -35,7 +37,9 @@ export async function GET() {
             status: 'active',
             expenseDate: dateQuery,
             ...(b.categoryName ? { categoryName: b.categoryName } : {}),
-          }).lean();
+          })
+            .select('totalAmountMinor')
+            .lean();
           spentMinor = exps.reduce((s, e) => s + e.totalAmountMinor, 0);
         } else {
           const exps = await PersonalExpense.find({
@@ -43,7 +47,9 @@ export async function GET() {
             type: 'expense',
             expenseDate: dateQuery,
             ...(b.categoryName ? { categoryName: b.categoryName } : {}),
-          }).lean();
+          })
+            .select('amountMinor')
+            .lean();
           spentMinor = exps.reduce((s, e) => s + e.amountMinor, 0);
         }
 

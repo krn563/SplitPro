@@ -520,8 +520,8 @@ export default function FriendDetailPage() {
         </div>
 
         {/* Immersive Balance Hero */}
-        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-teal-950 to-emerald-950 text-white p-5 sm:p-6 shadow-lg border border-teal-500/20">
-          <div className="pointer-events-none absolute -top-14 -right-14 w-44 h-44 rounded-full bg-teal-400/20 blur-2xl" />
+        <div className="relative overflow-hidden rounded-3xl bg-accent-hero text-white p-5 sm:p-6 shadow-lg border border-white/10">
+          <div className="pointer-events-none absolute -top-14 -right-14 w-44 h-44 rounded-full bg-white/10 blur-2xl" />
           <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <p className="text-xs uppercase tracking-wider text-indigo-200/80 font-medium">
@@ -605,7 +605,7 @@ export default function FriendDetailPage() {
             onClick={() => setTab('expenses')}
             className={`px-4 py-2 rounded-xl text-sm font-medium cursor-pointer ${
               tab === 'expenses'
-                ? 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-sm'
+                ? 'bg-accent-gradient text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-white/[0.06]'
             }`}
           >
@@ -615,7 +615,7 @@ export default function FriendDetailPage() {
             onClick={() => setTab('settlements')}
             className={`px-4 py-2 rounded-xl text-sm font-medium cursor-pointer ${
               tab === 'settlements'
-                ? 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-sm'
+                ? 'bg-accent-gradient text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-white/[0.06]'
             }`}
           >

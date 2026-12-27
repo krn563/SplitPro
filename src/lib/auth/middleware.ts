@@ -56,11 +56,13 @@ export async function requireGroupMembership(
   allowedRoles?: GroupRole[]
 ): Promise<IGroupMember> {
   await connectDB();
-  const membership = await GroupMember.findOne({
+  const membership = (await GroupMember.findOne({
     groupId,
     userId,
     status: 'active',
-  });
+  })
+    .select('_id groupId userId role status')
+    .lean()) as IGroupMember | null;
 
   if (!membership) {
     throw new AppError('You are not an active member of this group', 403, 'NOT_GROUP_MEMBER');

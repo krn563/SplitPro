@@ -16,9 +16,8 @@ export async function GET(
   try {
     const { user } = await requireUser();
     const { groupId } = await context.params;
-    const membership = await requireGroupMembership(groupId, user._id.toString());
-
-    const [group, members] = await Promise.all([
+    const [membership, group, members] = await Promise.all([
+      requireGroupMembership(groupId, user._id.toString()),
       Group.findById(groupId).lean(),
       GroupMember.find({ groupId, status: 'active' })
         .populate('userId', 'name username email avatar preferredCurrency upiId')

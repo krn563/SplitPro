@@ -13,7 +13,7 @@ export function Card({
   return (
     <div
       className={cn(
-        'rounded-2xl border border-stone-200/90 dark:border-white/[0.08] bg-white/95 dark:bg-[#0c111d]/85 dark:backdrop-blur-md shadow-xs transition-all',
+        'rounded-2xl border border-stone-300/80 dark:border-white/[0.1] bg-[#f7f8f6]/95 dark:bg-[#131926]/90 dark:backdrop-blur-md shadow-xs transition-all',
         className
       )}
       {...props}
@@ -33,8 +33,7 @@ export function Button({
   size?: 'sm' | 'md' | 'lg';
 }) {
   const variants = {
-    primary:
-      'bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white shadow-sm shadow-teal-500/20',
+    primary: 'bg-accent-gradient text-white shadow-sm',
     secondary:
       'bg-stone-100 hover:bg-stone-200 dark:bg-white/[0.07] dark:hover:bg-white/[0.12] text-slate-900 dark:text-slate-100',
     outline:
@@ -70,7 +69,7 @@ export function Input({
   return (
     <input
       className={cn(
-        'w-full h-10 rounded-xl border border-stone-200 dark:border-white/[0.1] bg-white dark:bg-[#080c15] px-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/40 focus:border-teal-500 transition',
+        'w-full h-10 rounded-xl border border-stone-300 dark:border-slate-700 bg-white/90 dark:bg-[#182032] px-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)] focus:border-[var(--brand-primary)] transition',
         className
       )}
       {...props}
@@ -111,7 +110,7 @@ export function Select({
   return (
     <select
       className={cn(
-        'w-full h-10 rounded-xl border border-stone-200 dark:border-white/[0.1] bg-white dark:bg-[#080c15] px-3 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/40 focus:border-teal-500 transition',
+        'w-full h-10 rounded-xl border border-stone-300 dark:border-slate-700 bg-white/90 dark:bg-[#182032] px-3 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)] focus:border-[var(--brand-primary)] transition',
         className
       )}
       {...props}
@@ -135,7 +134,7 @@ export function Badge({
     success: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800',
     danger: 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300 border border-red-200 dark:border-red-800',
     warning: 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800',
-    indigo: 'bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 border border-teal-200 dark:border-teal-800',
+    indigo: 'bg-accent-soft text-accent border border-accent/25',
   };
   return (
     <span

@@ -35,7 +35,7 @@ import {
   type ExpenseStatusFilter,
 } from '@/components/ui/TimeFrameFilterBar';
 import { CategoryIcon, GroupIcon } from '@/components/ui/CategoryIcon';
-import { DetailHeroSkeleton } from '@/components/ui/Skeleton';
+import { DetailHeroSkeleton, ListSkeleton, CardGridSkeleton } from '@/components/ui/Skeleton';
 import { UpiPayBox } from '@/components/settlement/UpiPayBox';
 import { WhatsAppSummaryModal } from '@/components/settlement/WhatsAppSummaryModal';
 import { ExpenseDetailModal } from '@/components/expense/ExpenseDetailModal';
@@ -220,13 +220,15 @@ export default function GroupDetailPage() {
     enabled: showMembersOpen,
   });
 
-  const { data: expensesData } = useQuery({
+  const { data: expensesData, isLoading: loadingExpenses } = useQuery({
     queryKey: ['group-expenses', groupId],
     queryFn: () =>
-      apiFetch<{ expenses: ExpenseItem[] }>(`/api/expenses?groupId=${groupId}&limit=50`),
+      apiFetch<{ expenses: ExpenseItem[] }>(
+        `/api/expenses?groupId=${groupId}&limit=50&skipCount=true`
+      ),
   });
 
-  const { data: balancesData } = useQuery({
+  const { data: balancesData, isLoading: loadingBalances } = useQuery({
     queryKey: ['group-balances', groupId],
     queryFn: () =>
       apiFetch<{
@@ -234,6 +236,7 @@ export default function GroupDetailPage() {
         memberBalances: Array<{ userId: string; name: string; username: string; netBalanceMinor: number }>;
         simplifiedPlan: Array<{ fromUserId: string; toUserId: string; amountMinor: number; currency: CurrencyCode }>;
       }>(`/api/groups/${groupId}/balances`),
+    enabled: tab === 'balances' || whatsappOpen,
   });
 
   const { data: outstandingData } = useQuery({
@@ -246,7 +249,7 @@ export default function GroupDetailPage() {
       }>(`/api/groups/${groupId}/outstanding-expenses`),
   });
 
-  const { data: settlementsData } = useQuery({
+  const { data: settlementsData, isLoading: loadingSettlements } = useQuery({
     queryKey: ['group-settlements', groupId],
     queryFn: () =>
       apiFetch<{
@@ -267,6 +270,7 @@ export default function GroupDetailPage() {
           }>;
         }>;
       }>(`/api/groups/${groupId}/settlements`),
+    enabled: tab === 'settlements',
   });
 
   const members = groupData?.members ?? [];
@@ -831,12 +835,12 @@ export default function GroupDetailPage() {
   return (
     <AppShell>
       <div className="space-y-6">
-        <div className="relative overflow-visible rounded-3xl border border-teal-200/70 dark:border-teal-500/20 bg-gradient-to-br from-teal-50 via-white to-emerald-50/70 dark:from-teal-950/50 dark:via-[#0c111d] dark:to-emerald-950/30 p-5 sm:p-6 shadow-sm">
+        <div className="relative overflow-visible rounded-3xl border border-stone-200/90 dark:border-white/[0.08] bg-white/95 dark:bg-[#0c111d]/85 backdrop-blur-xl p-5 sm:p-6 shadow-sm">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="space-y-2">
               <Link
                 href={groupData?.group.isDirect ? '/friends' : '/groups'}
-                className="inline-flex items-center gap-1 text-xs font-medium text-teal-600 dark:text-teal-400 hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />{' '}
                 {groupData?.group.isDirect ? 'Back to Friends' : 'Back to Groups'}
@@ -1106,7 +1110,7 @@ export default function GroupDetailPage() {
             [
               { id: 'expenses', label: `Expenses (${expensesData?.expenses.length ?? 0})` },
               { id: 'balances', label: 'Balances & Plan' },
-              { id: 'settlements', label: `Settlements (${settlementsData?.settlements.length ?? 0})` },
+              { id: 'settlements', label: settlementsData ? `Settlements (${settlementsData.settlements.length})` : 'Settlements' },
             ] as const
           ).map((t) => (
             <button
@@ -1114,7 +1118,7 @@ export default function GroupDetailPage() {
               onClick={() => setTab(t.id)}
               className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
                 tab === t.id
-                  ? 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-sm'
+                  ? 'bg-accent-gradient text-white shadow-sm'
                   : 'text-slate-600 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-white/[0.06]'
               }`}
             >
@@ -1208,7 +1212,9 @@ export default function GroupDetailPage() {
               </div>
             )}
 
-            {filteredGroupExpenses.length === 0 ? (
+            {loadingExpenses ? (
+              <ListSkeleton rows={4} />
+            ) : filteredGroupExpenses.length === 0 ? (
               <Card className="p-8 text-center text-sm text-slate-500">
                 {(expensesData?.expenses ?? []).length === 0
                   ? 'No expenses yet. Click "Add Expense" to split your first bill.'
@@ -1406,6 +1412,9 @@ export default function GroupDetailPage() {
 
         {/* Balances Tab */}
         {tab === 'balances' && (
+          loadingBalances ? (
+            <CardGridSkeleton count={2} />
+          ) : (
           <div className="grid md:grid-cols-2 gap-6">
             <Card className="p-5">
               <h3 className="font-semibold mb-4">Member Net Balances</h3>
@@ -1455,12 +1464,15 @@ export default function GroupDetailPage() {
               )}
             </Card>
           </div>
+          )
         )}
 
         {/* Settlements Tab */}
         {tab === 'settlements' && (
           <div className="space-y-3">
-            {(settlementsData?.settlements ?? []).length === 0 ? (
+            {loadingSettlements ? (
+              <ListSkeleton rows={3} />
+            ) : (settlementsData?.settlements ?? []).length === 0 ? (
               <Card className="p-8 text-center text-sm text-slate-500">
                 No settlement transactions recorded yet.
               </Card>

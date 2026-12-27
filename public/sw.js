@@ -1,4 +1,4 @@
-const CACHE_NAME = 'splitpro-v2';
+const CACHE_NAME = 'splitpro-v3';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -23,7 +23,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Immutable Next.js hashed assets & icons: Cache-First for instant PWA loads
+  const isLocalDev =
+    self.location.hostname === 'localhost' || self.location.hostname === '127.0.0.1';
+
+  // Never cache unhashed Next.js dev chunks on localhost
+  if (isLocalDev) {
+    return;
+  }
+
+  // Immutable Next.js hashed assets & icons in production: Cache-First for instant PWA loads
   if (url.pathname.startsWith('/_next/static/') || url.pathname.startsWith('/icons/')) {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {

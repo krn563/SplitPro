@@ -21,11 +21,18 @@ export default function LoginPage() {
     setError('');
     setLoading(true);
     try {
-      await apiFetch('/api/auth/login', {
+      const res = await apiFetch<{ user?: Record<string, unknown> }>('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email, password, rememberMe }),
       });
-      await refreshUser();
+      if (res?.user) {
+        try {
+          localStorage.setItem('splitpro_user', JSON.stringify(res.user));
+        } catch {
+          // Ignore storage errors
+        }
+      }
+      void refreshUser();
       toast('Welcome back!', 'success');
       router.push('/dashboard');
     } catch (err) {

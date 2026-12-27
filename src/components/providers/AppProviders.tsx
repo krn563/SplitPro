@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { CurrencyCode } from '@/types';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
+export type AccentColor = 'neutral' | 'teal' | 'indigo' | 'blue' | 'rose' | 'amber';
 
 export interface AuthUser {
   id: string;
@@ -17,6 +18,7 @@ export interface AuthUser {
   role: 'user' | 'admin';
   preferences?: {
     theme: ThemeMode;
+    accentColor?: AccentColor;
   };
 }
 
@@ -34,6 +36,8 @@ interface AppContextValue {
   logout: (allDevices?: boolean) => Promise<void>;
   theme: ThemeMode;
   setTheme: (theme: ThemeMode) => void;
+  accentColor: AccentColor;
+  setAccentColor: (color: AccentColor) => void;
   toast: (title: string, variant?: 'success' | 'error' | 'info', description?: string) => void;
 }
 
@@ -63,7 +67,21 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loadingUser, setLoadingUser] = useState(true);
   const [theme, setThemeState] = useState<ThemeMode>('system');
+  const [accentColor, setAccentColorState] = useState<AccentColor>('teal');
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const applyAccent = useCallback((color: AccentColor) => {
+    document.documentElement.dataset.accent = color;
+  }, []);
+
+  const setAccentColor = useCallback(
+    (color: AccentColor) => {
+      setAccentColorState(color);
+      localStorage.setItem('splitpro_accent', color);
+      applyAccent(color);
+    },
+    [applyAccent]
+  );
 
   const applyTheme = useCallback((mode: ThemeMode) => {
     const root = document.documentElement;
@@ -86,9 +104,15 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       const res = await fetch('/api/users/me');
       if (res.ok) {
         const json = await res.json();
-        setUser(json.data.user);
+        const u = json.data.user as AuthUser;
+        setUser(u);
+        if (u?.preferences?.accentColor) {
+          setAccentColorState(u.preferences.accentColor);
+          localStorage.setItem('splitpro_accent', u.preferences.accentColor);
+          applyAccent(u.preferences.accentColor);
+        }
         try {
-          localStorage.setItem('splitpro_user', JSON.stringify(json.data.user));
+          localStorage.setItem('splitpro_user', JSON.stringify(u));
         } catch {
           // Ignore storage quota errors
         }
@@ -141,6 +165,9 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     const saved = (localStorage.getItem('splitpro_theme') as ThemeMode) || 'system';
     setThemeState(saved);
     applyTheme(saved);
+    const savedAccent = (localStorage.getItem('splitpro_accent') as AccentColor) || 'teal';
+    setAccentColorState(savedAccent);
+    applyAccent(savedAccent);
     try {
       const cachedUser = localStorage.getItem('splitpro_user');
       if (cachedUser) {
@@ -156,10 +183,15 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     }
   }, [applyTheme, refreshUser]);
 
-  // Persistent real-time SSE sync at provider level (survives page navigation without reconnecting)
+  // Real-time sync: SSE on persistent Node/localhost; lightweight 20s poll on serverless production
   useEffect(() => {
     if (!user) return;
     let es: EventSource | null = null;
+    let pollInterval: ReturnType<typeof setInterval> | null = null;
+
+    const isLocal =
+      typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
     const invalidateLive = (event: MessageEvent) => {
       let payload: { type?: string; groupId?: string; entityId?: string } = {};
@@ -204,16 +236,31 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     };
 
     const connect = () => {
-      if (es || document.visibilityState === 'hidden') return;
-      es = new EventSource('/api/events');
-      es.addEventListener('sync', invalidateLive as EventListener);
+      if (document.visibilityState === 'hidden') return;
+      if (isLocal) {
+        if (!es) {
+          es = new EventSource('/api/events');
+          es.addEventListener('sync', invalidateLive as EventListener);
+        }
+      } else if (!pollInterval) {
+        pollInterval = setInterval(() => {
+          if (document.visibilityState === 'visible') {
+            queryClient.invalidateQueries({ queryKey: ['notifications'] });
+          }
+        }, 20_000);
+      }
     };
 
     const disconnect = () => {
-      if (!es) return;
-      es.removeEventListener('sync', invalidateLive as EventListener);
-      es.close();
-      es = null;
+      if (es) {
+        es.removeEventListener('sync', invalidateLive as EventListener);
+        es.close();
+        es = null;
+      }
+      if (pollInterval) {
+        clearInterval(pollInterval);
+        pollInterval = null;
+      }
     };
 
     const handleVisibility = () => {
@@ -226,9 +273,10 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       }
     };
 
-    connect();
+    const timer = setTimeout(connect, 1500);
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
+      clearTimeout(timer);
       document.removeEventListener('visibilitychange', handleVisibility);
       disconnect();
     };
@@ -237,7 +285,17 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       <AppContext.Provider
-        value={{ user, loadingUser, refreshUser, logout, theme, setTheme, toast }}
+        value={{
+          user,
+          loadingUser,
+          refreshUser,
+          logout,
+          theme,
+          setTheme,
+          accentColor,
+          setAccentColor,
+          toast,
+        }}
       >
         {children}
         {/* Toast container */}

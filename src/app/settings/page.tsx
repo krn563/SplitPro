@@ -2,10 +2,10 @@
 
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BellRing, Download, LogOut } from 'lucide-react';
+import { BellRing, Check, Download, LogOut, Palette } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { Badge, Button, Card, Input, PasswordInput } from '@/components/ui/primitives';
-import { useApp, type ThemeMode } from '@/components/providers/AppProviders';
+import { useApp, type AccentColor, type ThemeMode } from '@/components/providers/AppProviders';
 import { apiFetch } from '@/lib/utils';
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
@@ -20,7 +20,16 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
 }
 
 export default function SettingsPage() {
-  const { user, refreshUser, logout, theme, setTheme, toast } = useApp();
+  const {
+    user,
+    refreshUser,
+    logout,
+    theme,
+    setTheme,
+    accentColor,
+    setAccentColor,
+    toast,
+  } = useApp();
   const qc = useQueryClient();
   const [name, setName] = useState(user?.name ?? '');
   const [upiId, setUpiId] = useState(user?.upiId ?? '');
@@ -147,6 +156,19 @@ export default function SettingsPage() {
     onError: (err: Error) => toast(err.message, 'error'),
   });
 
+  const updateAccent = useMutation({
+    mutationFn: (color: AccentColor) =>
+      apiFetch('/api/users/me/preferences', {
+        method: 'PATCH',
+        body: JSON.stringify({ preferences: { accentColor: color } }),
+      }),
+    onSuccess: async () => {
+      await refreshUser();
+      toast('Accent color saved!', 'success');
+    },
+    onError: (err: Error) => toast(err.message, 'error'),
+  });
+
   const changePassword = useMutation({
     mutationFn: () =>
       apiFetch('/api/users/me/password', {
@@ -193,6 +215,53 @@ export default function SettingsPage() {
           <Button onClick={() => updateProfile.mutate()} disabled={updateProfile.isPending}>
             Save Profile
           </Button>
+        </Card>
+
+        <Card className="p-6 space-y-4">
+          <div>
+            <h2 className="font-semibold text-lg flex items-center gap-2">
+              <Palette className="w-5 h-5 text-accent" /> Accent Color &amp; Theme
+            </h2>
+            <p className="text-xs text-slate-500 mt-1">
+              Choose your preferred color palette across buttons, active tabs, and dashboard hero.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2.5">
+            {(
+              [
+                { id: 'neutral', label: 'Neutral Slate', swatch: 'from-slate-600 to-slate-700' },
+                { id: 'teal', label: 'Teal & Emerald', swatch: 'from-teal-500 to-emerald-600' },
+                { id: 'indigo', label: 'Indigo & Violet', swatch: 'from-indigo-600 to-violet-600' },
+                { id: 'blue', label: 'Ocean Blue', swatch: 'from-blue-600 to-cyan-600' },
+                { id: 'rose', label: 'Rose & Coral', swatch: 'from-rose-600 to-orange-600' },
+                { id: 'amber', label: 'Amber & Gold', swatch: 'from-amber-600 to-orange-600' },
+              ] as const
+            ).map((opt) => {
+              const active = accentColor === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setAccentColor(opt.id);
+                    updateAccent.mutate(opt.id);
+                  }}
+                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium border transition cursor-pointer ${
+                    active
+                      ? 'border-slate-900 dark:border-white bg-stone-100 dark:bg-white/[0.1] shadow-xs'
+                      : 'border-stone-200 dark:border-white/[0.1] hover:bg-stone-50 dark:hover:bg-white/[0.05]'
+                  }`}
+                >
+                  <span
+                    className={`w-4 h-4 rounded-full bg-gradient-to-br ${opt.swatch} inline-flex items-center justify-center text-white`}
+                  >
+                    {active && <Check className="w-2.5 h-2.5" />}
+                  </span>
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </Card>
 
         <Card className="p-6 space-y-4">

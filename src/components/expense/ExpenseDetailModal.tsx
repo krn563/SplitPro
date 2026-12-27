@@ -61,25 +61,18 @@ export function ExpenseDetailModal({ expenseId, onClose }: ExpenseDetailModalPro
           payerId: { name: string };
           recipientId: { name: string };
         }>;
-      }>(`/api/expenses/${expenseId}`),
-    enabled: Boolean(expenseId),
-  });
-
-  const groupId = data?.expense?.groupId?._id;
-
-  const { data: commentsData } = useQuery({
-    queryKey: ['expense-comments', expenseId],
-    queryFn: () =>
-      apiFetch<{
-        comments: Array<{
+        comments?: Array<{
           _id: string;
           content: string;
           createdAt: string;
           userId: { name: string };
         }>;
-      }>(`/api/comments?entityType=expense&entityId=${expenseId}&groupId=${groupId}`),
-    enabled: Boolean(expenseId && groupId),
+      }>(`/api/expenses/${expenseId}`),
+    enabled: Boolean(expenseId),
   });
+
+  const groupId = data?.expense?.groupId?._id;
+  const comments = data?.comments ?? [];
 
   const addComment = useMutation({
     mutationFn: () =>
@@ -94,7 +87,7 @@ export function ExpenseDetailModal({ expenseId, onClose }: ExpenseDetailModalPro
       }),
     onSuccess: () => {
       setCommentText('');
-      qc.invalidateQueries({ queryKey: ['expense-comments', expenseId] });
+      qc.invalidateQueries({ queryKey: ['expense-detail', expenseId] });
       toast('Comment posted', 'success');
     },
     onError: (err: Error) => toast(err.message, 'error'),
@@ -401,9 +394,9 @@ export function ExpenseDetailModal({ expenseId, onClose }: ExpenseDetailModalPro
             <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
               <MessageSquare className="w-3.5 h-3.5 text-indigo-500" /> Discussion
             </h4>
-            {(commentsData?.comments ?? []).length > 0 && (
+            {comments.length > 0 && (
               <div className="space-y-1.5 max-h-32 overflow-y-auto">
-                {commentsData?.comments.map((c) => (
+                {comments.map((c) => (
                   <div
                     key={c._id}
                     className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 text-xs"

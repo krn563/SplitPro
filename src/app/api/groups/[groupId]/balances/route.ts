@@ -13,18 +13,20 @@ export async function GET(
   try {
     const { user } = await requireUser();
     const { groupId } = await context.params;
-    await requireGroupMembership(groupId, user._id.toString());
-
-    const group = await Group.findById(groupId).lean();
-    if (!group) return notFound('Group not found');
-
-    const [members, expenses, allocations] = await Promise.all([
+    const [, group, members, expenses, allocations] = await Promise.all([
+      requireGroupMembership(groupId, user._id.toString()),
+      Group.findById(groupId).select('defaultCurrency').lean(),
       GroupMember.find({ groupId, status: 'active' })
         .populate('userId', 'name username email avatar')
         .lean(),
-      Expense.find({ groupId, status: 'active' }).lean(),
-      ExpenseSettlementAllocation.find({ groupId, status: 'confirmed' }).lean(),
+      Expense.find({ groupId, status: 'active' })
+        .select('totalAmountMinor currency groupCurrencyAmountMinor payerAllocations participantAllocations')
+        .lean(),
+      ExpenseSettlementAllocation.find({ groupId, status: 'confirmed' })
+        .select('expenseId payerId recipientId amountMinor status')
+        .lean(),
     ]);
+    if (!group) return notFound('Group not found');
 
     const netMap = computeGroupNetBalances(expenses, allocations, group.defaultCurrency);
     const simplified = simplifyDebts(netMap, group.defaultCurrency);

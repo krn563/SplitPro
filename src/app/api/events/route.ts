@@ -12,11 +12,13 @@ export async function GET(request: Request) {
     await connectDB();
 
     let lastSeenAt = new Date();
+    let closed = false;
     const encoder = new TextEncoder();
 
     const stream = new ReadableStream({
       start(controller) {
         const send = (eventName: string, data: unknown) => {
+          if (closed) return;
           try {
             controller.enqueue(
               encoder.encode(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`)
@@ -36,7 +38,9 @@ export async function GET(request: Request) {
 
         // 2. Serverless-compatible DB check every 4s for cross-instance updates (e.g. Netlify)
         const pollTimer = setInterval(async () => {
+          if (closed) return;
           try {
+            await connectDB();
             const newer = await Notification.findOne({
               userId: user._id,
               createdAt: { $gt: lastSeenAt },
@@ -53,7 +57,7 @@ export async function GET(request: Request) {
                 entityId: newer.entityId?.toString(),
                 timestamp: lastSeenAt.getTime(),
               });
-            } else {
+            } else if (!closed) {
               // Keep-alive heartbeat
               controller.enqueue(encoder.encode(': ping\n\n'));
             }
@@ -63,6 +67,8 @@ export async function GET(request: Request) {
         }, 4000);
 
         const cleanup = () => {
+          if (closed) return;
+          closed = true;
           unsubscribe();
           clearInterval(pollTimer);
           try {

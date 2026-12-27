@@ -14,7 +14,7 @@ export interface ISession extends Document {
 const SessionSchema = new Schema<ISession>(
   {
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    tokenId: { type: String, required: true, unique: true, index: true },
+    tokenId: { type: String, required: true, unique: true },
     userAgent: { type: String },
     ipAddress: { type: String },
     revokedAt: { type: Date },

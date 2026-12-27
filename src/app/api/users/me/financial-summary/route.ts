@@ -45,17 +45,6 @@ export async function GET(request: Request) {
       if (to) endDate = new Date(to);
     }
 
-    const memberships = await GroupMember.find({
-      userId: user._id,
-      status: 'active',
-    }).lean();
-    const groupIds = memberships.map((m) => m.groupId);
-
-    const groups = await Group.find({
-      _id: { $in: groupIds },
-      archived: false,
-    }).lean();
-
     const dateFilter: Record<string, unknown> = {};
     if (startDate || endDate) {
       dateFilter.expenseDate = {
@@ -64,38 +53,55 @@ export async function GET(request: Request) {
       };
     }
 
-    const [allGroupExpenses, allAllocations, pendingSettlementsCount, personalExpenses, memberCounts] =
-      await Promise.all([
-        Expense.find({
-          groupId: { $in: groups.map((g) => g._id) },
-          status: 'active',
-        })
-          .select(
-            '_id title groupId totalAmountMinor currency groupCurrencyAmountMinor expenseDate payerAllocations participantAllocations settlementStatus'
-          )
-          .lean(),
-        ExpenseSettlementAllocation.find({
-          groupId: { $in: groups.map((g) => g._id) },
-          status: 'confirmed',
-        })
-          .select('expenseId groupId payerId recipientId amountMinor status')
-          .lean(),
-        SettlementTransaction.countDocuments({
-          $or: [{ payerId: user._id }, { recipientId: user._id }],
-          status: 'pending',
-        }),
-        PersonalExpense.find({
-          userId: user._id,
-          type: 'expense',
-          ...dateFilter,
-        })
-          .select('amountMinor currency expenseDate')
-          .lean(),
-        GroupMember.aggregate([
-          { $match: { groupId: { $in: groups.map((g) => g._id) }, status: 'active' } },
-          { $group: { _id: '$groupId', count: { $sum: 1 } } },
-        ]),
-      ]);
+    const [memberships, pendingSettlementsCount, personalExpenses] = await Promise.all([
+      GroupMember.find({
+        userId: user._id,
+        status: 'active',
+      })
+        .select('groupId')
+        .lean(),
+      SettlementTransaction.countDocuments({
+        $or: [{ payerId: user._id }, { recipientId: user._id }],
+        status: 'pending',
+      }),
+      PersonalExpense.find({
+        userId: user._id,
+        type: 'expense',
+        ...dateFilter,
+      })
+        .select('amountMinor currency expenseDate')
+        .lean(),
+    ]);
+    const groupIds = memberships.map((m) => m.groupId);
+
+    const groups = await Group.find({
+      _id: { $in: groupIds },
+      archived: false,
+    })
+      .select('name category isDirect defaultCurrency')
+      .lean();
+
+    const activeGroupIds = groups.map((g) => g._id);
+    const [allGroupExpenses, allAllocations, memberCounts] = await Promise.all([
+      Expense.find({
+        groupId: { $in: activeGroupIds },
+        status: 'active',
+      })
+        .select(
+          '_id title groupId totalAmountMinor currency groupCurrencyAmountMinor expenseDate payerAllocations participantAllocations settlementStatus'
+        )
+        .lean(),
+      ExpenseSettlementAllocation.find({
+        groupId: { $in: activeGroupIds },
+        status: 'confirmed',
+      })
+        .select('expenseId groupId payerId recipientId amountMinor status')
+        .lean(),
+      GroupMember.aggregate([
+        { $match: { groupId: { $in: activeGroupIds }, status: 'active' } },
+        { $group: { _id: '$groupId', count: { $sum: 1 } } },
+      ]),
+    ]);
 
     const memberCountMap = new Map<string, number>(
       memberCounts.map((c: { _id: { toString(): string }; count: number }) => [

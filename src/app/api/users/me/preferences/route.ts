@@ -6,6 +6,7 @@ const prefsSchema = z.object({
   preferences: z
     .object({
       theme: z.enum(['light', 'dark', 'system']).optional(),
+      accentColor: z.enum(['neutral', 'teal', 'indigo', 'blue', 'rose', 'amber']).optional(),
       dateFormat: z.string().optional(),
       numberFormat: z.string().optional(),
       defaultSplitType: z

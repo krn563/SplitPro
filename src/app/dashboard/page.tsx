@@ -21,6 +21,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { Badge, Button, Card, EmptyState, Modal, Select } from '@/components/ui/primitives';
 import { apiFetch, formatCurrency, formatRelativeTime } from '@/lib/utils';
 import { GroupIcon } from '@/components/ui/CategoryIcon';
+import { ListSkeleton, Skeleton } from '@/components/ui/Skeleton';
 import { PendingInvitationsBanner } from '@/components/groups/PendingInvitationsBanner';
 import type { CurrencyCode } from '@/types';
 
@@ -105,9 +106,10 @@ export default function DashboardPage() {
           friend: { id: string; name: string; username: string };
         }>;
       }>('/api/friends'),
+    enabled: dashStyle === 'split',
   });
 
-  const { data: activityData } = useQuery({
+  const { data: activityData, isLoading: loadingActivity } = useQuery({
     queryKey: ['user-activity'],
     queryFn: () =>
       apiFetch<{
@@ -209,7 +211,7 @@ export default function DashboardPage() {
         {dashStyle === 'fluid' && (
           <div className="space-y-8">
             {/* Open Gradient Balance Canvas */}
-            <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-teal-950 to-emerald-950 text-white p-6 sm:p-8 shadow-xl shadow-teal-950/20 border border-teal-500/20">
+            <div className="relative overflow-hidden rounded-3xl bg-accent-hero text-white p-6 sm:p-8 shadow-xl border border-white/10">
               <div className="pointer-events-none absolute -top-20 -right-16 w-64 h-64 rounded-full bg-teal-400/15 blur-3xl" />
               <div className="pointer-events-none absolute -bottom-24 -left-12 w-56 h-56 rounded-full bg-emerald-400/15 blur-3xl" />
 
@@ -219,7 +221,11 @@ export default function DashboardPage() {
                     Net Balance
                   </p>
                   <p className="text-4xl sm:text-5xl font-extrabold tracking-tight mt-1 tabular-nums">
-                    {isLoading ? '—' : formatCurrency(s?.netBalanceMinor ?? 0, cur, true)}
+                    {isLoading ? (
+                      <Skeleton className="h-11 w-40 bg-white/20" />
+                    ) : (
+                      formatCurrency(s?.netBalanceMinor ?? 0, cur, true)
+                    )}
                   </p>
                   <p className="text-xs text-teal-100/75 mt-2">
                     {s?.activeGroupsCount ?? 0} active groups &bull;{' '}
@@ -235,7 +241,11 @@ export default function DashboardPage() {
                   >
                     <p className="text-[11px] text-teal-100/80">Owed to You</p>
                     <p className="text-lg font-bold text-emerald-300 tabular-nums">
-                      {isLoading ? '—' : formatCurrency(owedVal, cur)}
+                      {isLoading ? (
+                        <Skeleton className="h-6 w-20 mt-1 bg-white/20" />
+                      ) : (
+                        formatCurrency(owedVal, cur)
+                      )}
                     </p>
                   </button>
                   <button
@@ -245,7 +255,11 @@ export default function DashboardPage() {
                   >
                     <p className="text-[11px] text-teal-100/80">You Owe</p>
                     <p className="text-lg font-bold text-rose-300 tabular-nums">
-                      {isLoading ? '—' : formatCurrency(oweVal, cur)}
+                      {isLoading ? (
+                        <Skeleton className="h-6 w-20 mt-1 bg-white/20" />
+                      ) : (
+                        formatCurrency(oweVal, cur)
+                      )}
                     </p>
                   </button>
                 </div>
@@ -276,13 +290,21 @@ export default function DashboardPage() {
               <div>
                 <p className="text-xs text-slate-500">My Group Spend</p>
                 <p className="text-lg sm:text-xl font-bold mt-0.5 tabular-nums">
-                  {isLoading ? '—' : formatCurrency(s?.totalGroupExpensesMinor ?? 0, cur)}
+                  {isLoading ? (
+                    <Skeleton className="h-6 w-24 mt-1" />
+                  ) : (
+                    formatCurrency(s?.totalGroupExpensesMinor ?? 0, cur)
+                  )}
                 </p>
               </div>
               <div>
                 <p className="text-xs text-slate-500">Personal Spend</p>
                 <p className="text-lg sm:text-xl font-bold mt-0.5 tabular-nums">
-                  {isLoading ? '—' : formatCurrency(s?.personalSpendingMinor ?? 0, cur)}
+                  {isLoading ? (
+                    <Skeleton className="h-6 w-24 mt-1" />
+                  ) : (
+                    formatCurrency(s?.personalSpendingMinor ?? 0, cur)
+                  )}
                 </p>
               </div>
               <div className="col-span-2 sm:col-span-1">
@@ -304,7 +326,9 @@ export default function DashboardPage() {
                     View all
                   </Link>
                 </div>
-                {(data?.groups ?? []).length === 0 ? (
+                {isLoading ? (
+                  <ListSkeleton rows={3} />
+                ) : (data?.groups ?? []).length === 0 ? (
                   <p className="text-sm text-slate-500 px-1 py-4">No active groups yet.</p>
                 ) : (
                   <div className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
@@ -349,7 +373,9 @@ export default function DashboardPage() {
                     Recent Activity
                   </h2>
                 </div>
-                {(activityData?.items ?? []).length === 0 ? (
+                {loadingActivity ? (
+                  <ListSkeleton rows={3} />
+                ) : (activityData?.items ?? []).length === 0 ? (
                   <p className="text-sm text-slate-500 px-1 py-4">No recent activity yet.</p>
                 ) : (
                   <div className="relative pl-5 space-y-5 before:content-[''] before:absolute before:left-[7px] before:top-2 before:bottom-2 before:w-px before:bg-slate-200 dark:before:bg-slate-800">

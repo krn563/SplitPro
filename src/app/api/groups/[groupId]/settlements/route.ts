@@ -9,14 +9,17 @@ export async function GET(
   try {
     const { user } = await requireUser();
     const { groupId } = await context.params;
-    await requireGroupMembership(groupId, user._id.toString());
-
-    const settlements = await SettlementTransaction.find({ groupId })
-      .sort({ paymentDate: -1, createdAt: -1 })
-      .populate('payerId', 'name username avatar')
-      .populate('recipientId', 'name username avatar')
-      .populate('allocations.expenseId', 'title expenseDate totalAmountMinor currency')
-      .lean();
+    const [, settlements] = await Promise.all([
+      requireGroupMembership(groupId, user._id.toString()),
+      SettlementTransaction.find({ groupId })
+        .select('payerId recipientId totalAmountMinor currency transactionType status paymentMethod paymentDate allocations')
+        .sort({ paymentDate: -1, createdAt: -1 })
+        .limit(50)
+        .populate('payerId', 'name username avatar')
+        .populate('recipientId', 'name username avatar')
+        .populate('allocations.expenseId', 'title expenseDate totalAmountMinor currency')
+        .lean(),
+    ]);
 
     return ok({ settlements });
   } catch (err) {

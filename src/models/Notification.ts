@@ -47,6 +47,7 @@ const NotificationSchema = new Schema<INotification>(
   { timestamps: { createdAt: true, updatedAt: false } }
 );
 
+NotificationSchema.index({ userId: 1, createdAt: -1 });
 NotificationSchema.index({ userId: 1, readAt: 1, createdAt: -1 });
 // Automatically delete read notifications 3 days (259,200s) after readAt; unread notifications have no readAt and are kept
 NotificationSchema.index({ readAt: 1 }, { expireAfterSeconds: 259200 });

@@ -216,7 +216,7 @@ export function AvatarBadge({
   return (
     <div
       className={cn(
-        'inline-flex items-center justify-center font-bold bg-gradient-to-br from-teal-500 to-emerald-600 text-white shrink-0 shadow-sm shadow-teal-500/20',
+        'inline-flex items-center justify-center font-bold bg-accent-gradient text-white shrink-0 shadow-sm',
         sizes[size],
         className
       )}

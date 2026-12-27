@@ -16,7 +16,9 @@ export async function GET(request: Request) {
     const memberships = await GroupMember.find({
       userId: user._id,
       status: 'active',
-    }).lean();
+    })
+      .select('groupId')
+      .lean();
     const memberGroupIds = memberships.map((m) => m.groupId);
 
     const activeGroups = await Group.find({
@@ -37,13 +39,14 @@ export async function GET(request: Request) {
 
     const [items, total] = await Promise.all([
       Activity.find(query)
+        .select('summary action createdAt actorId groupId')
         .sort({ createdAt: -1, _id: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
         .populate('actorId', 'name username avatar')
         .populate('groupId', 'name isDirect')
         .lean(),
-      Activity.countDocuments(query),
+      page === 1 && limit <= 25 ? Promise.resolve(0) : Activity.countDocuments(query),
     ]);
 
     return ok({ items, pagination: { page, limit, total } });

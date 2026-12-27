@@ -177,7 +177,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="h-16 flex items-center justify-between px-4 border-b border-stone-200/80 dark:border-white/[0.07]">
           {!collapsed && (
             <Link href="/dashboard" className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-teal-500 to-emerald-600 flex items-center justify-center text-white font-bold text-sm shadow-sm shadow-teal-500/25">
+              <div className="w-8 h-8 rounded-xl bg-accent-gradient flex items-center justify-center text-white font-bold text-sm shadow-sm">
                 S
               </div>
               <span className="font-bold text-lg tracking-tight text-slate-900 dark:text-white">
@@ -208,7 +208,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   className={cn(
                     'flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all',
                     active
-                      ? 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-md shadow-teal-500/20'
+                      ? 'bg-accent-gradient text-white shadow-md'
                       : 'text-slate-600 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-white/[0.06]'
                   )}
                 >
@@ -263,7 +263,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             {/* User Profile Card (non-clickable to avoid duplicating Settings link) */}
             <div className="mt-3 mb-4 p-2.5 rounded-2xl bg-stone-100/80 dark:bg-white/[0.04] border border-stone-200/70 dark:border-white/[0.06] flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-teal-500 to-emerald-600 text-white font-bold text-sm flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-accent-gradient text-white font-bold text-sm flex items-center justify-center shrink-0">
                 {user.name.slice(0, 1).toUpperCase()}
               </div>
               <div className="min-w-0">
@@ -326,7 +326,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Menu className="w-5 h-5" />
             </button>
             <Link href="/dashboard" className="lg:hidden flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-teal-500 to-emerald-600 flex items-center justify-center text-white font-bold text-xs shadow-sm">
+              <div className="w-7 h-7 rounded-lg bg-accent-gradient flex items-center justify-center text-white font-bold text-xs shadow-sm">
                 S
               </div>
               <span className="font-bold text-base tracking-tight text-slate-900 dark:text-white">
@@ -372,7 +372,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               <Bell className="w-5 h-5" />
               {(notifData?.unreadCount ?? 0) > 0 && (
-                <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-teal-600 text-white text-[10px] font-bold flex items-center justify-center">
+                <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-accent-gradient text-white text-[10px] font-bold flex items-center justify-center">
                   {notifData?.unreadCount}
                 </span>
               )}
@@ -416,7 +416,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             <Link
               href="/settings"
-              className="w-9 h-9 rounded-xl bg-gradient-to-br from-teal-500 to-emerald-600 text-white font-semibold text-sm flex items-center justify-center shadow-sm shadow-teal-500/20"
+              className="w-9 h-9 rounded-xl bg-accent-gradient text-white font-semibold text-sm flex items-center justify-center shadow-sm"
               title={user.name}
             >
               {user.name.slice(0, 1).toUpperCase()}
@@ -446,7 +446,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 className={cn(
                   'flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-xl text-[10px] font-medium transition-all',
                   active
-                    ? 'text-teal-600 dark:text-teal-400 bg-teal-50/80 dark:bg-teal-500/15'
+                    ? 'text-accent bg-accent-soft'
                     : 'text-slate-500'
                 )}
               >

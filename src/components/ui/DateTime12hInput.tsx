@@ -157,10 +157,10 @@ export function DateTime12hInput({
           className="flex-1 min-w-[160px] flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium hover:border-indigo-400 transition cursor-pointer"
         >
           <span className="flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-teal-500" />
+            <Calendar className="w-4 h-4 text-accent" />
             <span>{formattedDisplay}</span>
           </span>
-          <span className="text-[11px] text-teal-600 dark:text-teal-400">
+          <span className="text-[11px] text-accent">
             {calendarOpen ? 'Hide' : 'Pick date'}
           </span>
         </button>
@@ -262,9 +262,9 @@ export function DateTime12hInput({
                   }}
                   className={`h-8 rounded-lg font-medium transition cursor-pointer ${
                     selected
-                      ? 'bg-teal-600 text-white shadow-sm'
+                      ? 'bg-accent-gradient text-white shadow-sm'
                       : isToday
-                        ? 'border border-teal-400 text-teal-600 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/40'
+                        ? 'border border-accent text-accent hover:bg-accent-soft'
                         : 'hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
                   }`}
                 >

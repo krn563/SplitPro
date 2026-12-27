@@ -2,6 +2,8 @@ import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db/connection';
 import { ok } from '@/lib/api/response';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET() {
   let dbStatus = 'disconnected';
   try {

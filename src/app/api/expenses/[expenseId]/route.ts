@@ -3,9 +3,10 @@ import { badRequest, forbidden, handleApiError, notFound, ok } from '@/lib/api/r
 import { requireGroupMembership, requireUser } from '@/lib/auth/middleware';
 import { Expense } from '@/models/Expense';
 import { ExpenseSettlementAllocation } from '@/models/ExpenseSettlementAllocation';
+import { Comment } from '@/models/Comment';
 import { GroupMember } from '@/models/GroupMember';
 import { calculateSplits, validatePayerAllocations } from '@/services/split.service';
-import { getExpenseDebtsWithAllocations } from '@/services/settlement.service';
+import { computeExpensePairwiseDebts } from '@/services/balance.service';
 import { logActivity, logAudit } from '@/services/notification.service';
 import { currencyEnum, itemizedEntrySchema, payerAllocationSchema, splitTypeEnum } from '@/lib/validation/schemas';
 
@@ -37,6 +38,7 @@ export async function GET(
     const { expenseId } = await context.params;
 
     const expense = await Expense.findById(expenseId)
+      .select('-history')
       .populate('groupId', 'name defaultCurrency')
       .populate('createdBy', 'name username')
       .populate('payerAllocations.userId', 'name username email')
@@ -47,22 +49,27 @@ export async function GET(
       return notFound('Expense not found');
     }
 
-    await requireGroupMembership(
-      (expense.groupId as unknown as { _id: { toString(): string } })._id.toString(),
-      user._id.toString()
-    );
+    const expGroupId = (expense.groupId as unknown as { _id: { toString(): string } })._id.toString();
 
-    const [debts, allocations] = await Promise.all([
-      getExpenseDebtsWithAllocations(expenseId),
+    const [, allocations, comments] = await Promise.all([
+      requireGroupMembership(expGroupId, user._id.toString()),
       ExpenseSettlementAllocation.find({ expenseId })
         .sort({ createdAt: -1 })
         .populate('payerId', 'name username')
         .populate('recipientId', 'name username')
-        .populate('settlementTransactionId')
+        .lean(),
+      Comment.find({ entityType: 'expense', entityId: expenseId, groupId: expGroupId })
+        .sort({ createdAt: 1 })
+        .populate('userId', 'name username avatar')
         .lean(),
     ]);
 
-    return ok({ expense, debts, allocations });
+    const activeAllocations = allocations.filter(
+      (a) => a.status === 'confirmed' || a.status === 'pending'
+    );
+    const debts = computeExpensePairwiseDebts(expense, activeAllocations);
+
+    return ok({ expense, debts, allocations, comments });
   } catch (err) {
     return handleApiError(err);
   }

@@ -18,7 +18,7 @@ const AuthTokenSchema = new Schema<IAuthToken>(
       enum: ['email_verification', 'password_reset'],
       required: true,
     },
-    tokenHash: { type: String, required: true, unique: true, index: true },
+    tokenHash: { type: String, required: true, unique: true },
     usedAt: { type: Date },
     expiresAt: { type: Date, required: true, index: { expires: 0 } },
   },

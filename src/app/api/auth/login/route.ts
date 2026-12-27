@@ -47,23 +47,24 @@ export async function POST(request: Request) {
     const tokenId = generateSecureToken(16);
     const maxAgeMs = rememberMe ? 30 * 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;
 
-    await Session.create({
-      userId: user._id,
-      tokenId,
-      userAgent: request.headers.get('user-agent') ?? undefined,
-      ipAddress: ip,
-      expiresAt: new Date(Date.now() + maxAgeMs),
-    });
-
-    const jwt = await signSessionToken(
-      {
-        userId: user._id.toString(),
-        sessionId: tokenId,
-        role: user.role,
-        email: user.email,
-      },
-      rememberMe
-    );
+    const [, jwt] = await Promise.all([
+      Session.create({
+        userId: user._id,
+        tokenId,
+        userAgent: request.headers.get('user-agent') ?? undefined,
+        ipAddress: ip,
+        expiresAt: new Date(Date.now() + maxAgeMs),
+      }),
+      signSessionToken(
+        {
+          userId: user._id.toString(),
+          sessionId: tokenId,
+          role: user.role,
+          email: user.email,
+        },
+        rememberMe
+      ),
+    ]);
 
     await setSessionCookie(jwt, rememberMe);
 

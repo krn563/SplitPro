@@ -72,15 +72,24 @@ export async function GET(request: Request) {
             approvalStatus: { $ne: 'pending_acceptance' },
             ...dateQuery,
           })
+            .select(
+              '_id groupId totalAmountMinor currency categoryName expenseDate settlementStatus payerAllocations participantAllocations'
+            )
             .populate('groupId', 'name isDirect')
             .lean()
         : Promise.resolve([]),
       includePersonal && !selectedGroupId
-        ? PersonalExpense.find({ userId: user._id, ...dateQuery }).lean()
+        ? PersonalExpense.find({ userId: user._id, ...dateQuery })
+            .select('type amountMinor currency categoryName expenseDate')
+            .lean()
         : Promise.resolve([]),
-      SettlementTransaction.find({
-        $or: [{ payerId: user._id }, { recipientId: user._id }],
-      }).lean(),
+      includeGroups
+        ? SettlementTransaction.find({
+            $or: [{ payerId: user._id }, { recipientId: user._id }],
+          })
+            .select('status totalAmountMinor currency')
+            .lean()
+        : Promise.resolve([]),
     ]);
 
     const target = user.preferredCurrency;

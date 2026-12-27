@@ -179,14 +179,14 @@ export function TimeFrameFilterBar({
             onClick={() => setOpen((o) => !o)}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border transition cursor-pointer ${
               open || hasFilter
-                ? 'border-teal-400/60 dark:border-teal-500/40 bg-gradient-to-r from-teal-500/10 to-emerald-500/10 text-teal-700 dark:text-teal-300'
+                ? 'border-accent bg-accent-soft text-accent'
                 : 'border-stone-200 dark:border-white/[0.1] bg-stone-50 dark:bg-white/[0.04] text-slate-700 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-white/[0.08]'
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
             <span>Filters</span>
             {activeCount > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-gradient-to-r from-teal-600 to-emerald-600 text-white text-[10px] font-bold">
+              <span className="px-1.5 py-0.2 rounded-full bg-accent-gradient text-white text-[10px] font-bold">
                 {activeCount}
               </span>
             )}
@@ -307,7 +307,7 @@ export function TimeFrameFilterBar({
                       onClick={() => toggleItem(directionFilters, onDirectionFiltersChange, key)}
                       className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition cursor-pointer ${
                         active
-                          ? 'bg-gradient-to-r from-teal-600 to-emerald-600 border-transparent text-white shadow-sm'
+                          ? 'bg-accent-gradient border-transparent text-white shadow-sm'
                           : 'bg-white dark:bg-white/[0.03] border-stone-200 dark:border-white/[0.1] text-slate-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-white/[0.08]'
                       }`}
                     >
@@ -333,7 +333,7 @@ export function TimeFrameFilterBar({
                       onClick={() => toggleItem(statusFilters, onStatusFiltersChange, opt.key)}
                       className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border transition cursor-pointer ${
                         active
-                          ? 'bg-gradient-to-r from-teal-600 to-emerald-600 border-transparent text-white shadow-sm'
+                          ? 'bg-accent-gradient border-transparent text-white shadow-sm'
                           : 'bg-white dark:bg-white/[0.03] border-stone-200 dark:border-white/[0.1] text-slate-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-white/[0.08]'
                       }`}
                     >
@@ -364,7 +364,7 @@ export function TimeFrameFilterBar({
                       onClick={() => toggleItem(categoryFilters, onCategoryFiltersChange, cat)}
                       className={`inline-flex items-center gap-1.5 pl-1.5 pr-3 py-1 rounded-xl text-xs font-medium border transition cursor-pointer ${
                         active
-                          ? 'bg-gradient-to-r from-teal-600 to-emerald-600 border-transparent text-white shadow-sm'
+                          ? 'bg-accent-gradient border-transparent text-white shadow-sm'
                           : 'bg-white dark:bg-white/[0.03] border-stone-200 dark:border-white/[0.1] text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-white/[0.08]'
                       }`}
                     >
@@ -389,7 +389,7 @@ export function TimeFrameFilterBar({
                   onClick={() => applyPreset('all')}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer transition ${
                     !fromDate && !toDate
-                      ? 'bg-teal-600 text-white'
+                      ? 'bg-accent-gradient text-white'
                       : 'bg-stone-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300'
                   }`}
                 >

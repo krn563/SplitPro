@@ -19,6 +19,7 @@ import {
 } from 'recharts';
 import { AppShell } from '@/components/layout/AppShell';
 import { Badge, Button, Card, Select } from '@/components/ui/primitives';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { apiFetch, formatCurrency } from '@/lib/utils';
 import { toMajorUnits } from '@/lib/currency';
 import type { CurrencyCode } from '@/types';
@@ -197,7 +198,7 @@ export default function AnalyticsPage() {
 
               <div className="my-4">
                 <p className="text-3xl sm:text-4xl font-bold tabular-nums">
-                  {isLoading ? '—' : formatCurrency(myTotal, cur)}
+                  {isLoading ? <Skeleton className="h-10 w-36 bg-white/20" /> : formatCurrency(myTotal, cur)}
                 </p>
                 <p className="text-xs text-indigo-200/80 mt-1">
                   Your actual share in shared groups plus your personal expenses

@@ -8,6 +8,7 @@ import { ArrowLeft, Bell, CalendarClock, Copy, MessageSquare, Trash2 } from 'luc
 import { AppShell } from '@/components/layout/AppShell';
 import { Badge, Button, Card, Input, Modal } from '@/components/ui/primitives';
 import { DateTime12hInput } from '@/components/ui/DateTime12hInput';
+import { DetailHeroSkeleton } from '@/components/ui/Skeleton';
 import { useApp } from '@/components/providers/AppProviders';
 import { apiFetch, formatCurrency, formatDate, formatDateTime } from '@/lib/utils';
 import type { CurrencyCode } from '@/types';
@@ -159,31 +160,8 @@ export default function ExpenseDetailPage() {
   if (isLoading || !data) {
     return (
       <AppShell>
-        <div className="p-8 text-center text-slate-500">Loading expense details...</div>
-        <Modal
-        open={editDateOpen}
-        onClose={() => setEditDateOpen(false)}
-        title="Modify Expense Date & Time"
-      >
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            updateDate.mutate();
-          }}
-          className="space-y-4"
-        >
-          <DateTime12hInput value={editDateIso} onChange={setEditDateIso} defaultCalendarOpen />
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setEditDateOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={updateDate.isPending}>
-              {updateDate.isPending ? 'Saving...' : 'Update Date'}
-            </Button>
-          </div>
-        </form>
-      </Modal>
-    </AppShell>
+        <DetailHeroSkeleton />
+      </AppShell>
     );
   }
 

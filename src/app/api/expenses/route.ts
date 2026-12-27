@@ -18,19 +18,22 @@ export async function GET(request: Request) {
     const search = url.searchParams.get('search');
     const page = Math.max(Number(url.searchParams.get('page') ?? 1), 1);
     const limit = Math.min(Number(url.searchParams.get('limit') ?? 20), 100);
-
-    const memberships = await GroupMember.find({
-      userId: user._id,
-      status: 'active',
-    }).lean();
-    const allowedGroupIds = memberships.map((m) => m.groupId.toString());
+    const skipCount = url.searchParams.get('skipCount') === 'true';
 
     const filter: Record<string, unknown> = { status: 'active' };
+    let membershipPromise: Promise<unknown> = Promise.resolve();
+
     if (groupId) {
-      await requireGroupMembership(groupId, user._id.toString());
       filter.groupId = groupId;
+      membershipPromise = requireGroupMembership(groupId, user._id.toString());
     } else {
-      filter.groupId = { $in: allowedGroupIds };
+      const memberships = await GroupMember.find({
+        userId: user._id,
+        status: 'active',
+      })
+        .select('groupId')
+        .lean();
+      filter.groupId = { $in: memberships.map((m) => m.groupId.toString()) };
     }
 
     if (category) filter.categoryName = category;
@@ -44,7 +47,8 @@ export async function GET(request: Request) {
       ];
     }
 
-    const [expenses, total] = await Promise.all([
+    const [, expenses, total] = await Promise.all([
+      membershipPromise,
       Expense.find(filter)
         .select('-history -items')
         .sort({ expenseDate: -1, createdAt: -1 })
@@ -55,7 +59,7 @@ export async function GET(request: Request) {
         .populate('payerAllocations.userId', 'name username')
         .populate('participantAllocations.userId', 'name username')
         .lean(),
-      Expense.countDocuments(filter),
+      skipCount ? Promise.resolve(0) : Expense.countDocuments(filter),
     ]);
 
     return ok({

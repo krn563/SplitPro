@@ -53,8 +53,8 @@ export async function GET(
 
     // Find all active groups where BOTH user and friend are active members
     const [myMemberships, friendMemberships] = await Promise.all([
-      GroupMember.find({ userId: user._id, status: 'active' }).lean(),
-      GroupMember.find({ userId: friendId, status: 'active' }).lean(),
+      GroupMember.find({ userId: user._id, status: 'active' }).select('groupId').lean(),
+      GroupMember.find({ userId: friendId, status: 'active' }).select('groupId').lean(),
     ]);
 
     const friendGroupSet = new Set(friendMemberships.map((m) => m.groupId.toString()));
@@ -62,7 +62,9 @@ export async function GET(
       .map((m) => m.groupId)
       .filter((gid) => friendGroupSet.has(gid.toString()));
 
-    const groups = await Group.find({ _id: { $in: sharedGroupIds }, archived: false }).lean();
+    const groups = await Group.find({ _id: { $in: sharedGroupIds }, archived: false })
+      .select('_id name isDirect defaultCurrency')
+      .lean();
     const activeGroupIds = groups.map((g) => g._id);
 
     const [allGroupExpenses, allocations, settlements] = await Promise.all([
@@ -71,6 +73,7 @@ export async function GET(
         status: 'active',
         approvalStatus: { $ne: 'pending_acceptance' },
       })
+        .select('-history -items -notes -description -receiptReferences')
         .sort({ expenseDate: -1, createdAt: -1 })
         .populate('groupId', 'name isDirect defaultCurrency')
         .populate('createdBy', 'name username')
@@ -80,7 +83,9 @@ export async function GET(
       ExpenseSettlementAllocation.find({
         groupId: { $in: activeGroupIds },
         status: { $in: ['confirmed', 'pending'] },
-      }).lean(),
+      })
+        .select('expenseId groupId payerId recipientId amountMinor status')
+        .lean(),
       SettlementTransaction.find({
         groupId: { $in: activeGroupIds },
         $or: [
@@ -88,6 +93,7 @@ export async function GET(
           { payerId: friendId, recipientId: user._id },
         ],
       })
+        .select('payerId recipientId groupId totalAmountMinor currency transactionType status paymentMethod paymentDate allocations')
         .sort({ paymentDate: -1, createdAt: -1 })
         .populate('payerId', 'name username')
         .populate('recipientId', 'name username')

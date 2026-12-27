@@ -17,6 +17,7 @@ export interface IUser extends Document {
   emailVerified: boolean;
   preferences: {
     theme: 'light' | 'dark' | 'system';
+    accentColor?: 'neutral' | 'teal' | 'indigo' | 'blue' | 'rose' | 'amber';
     dateFormat: string;
     numberFormat: string;
     defaultSplitType: SplitType;
@@ -49,7 +50,6 @@ const UserSchema = new Schema<IUser>(
       trim: true,
       minlength: 3,
       maxlength: 32,
-      index: true,
     },
     email: {
       type: String,
@@ -57,7 +57,6 @@ const UserSchema = new Schema<IUser>(
       unique: true,
       lowercase: true,
       trim: true,
-      index: true,
     },
     passwordHash: { type: String, required: true, select: false },
     avatar: { type: String },
@@ -75,6 +74,11 @@ const UserSchema = new Schema<IUser>(
     emailVerified: { type: Boolean, default: false },
     preferences: {
       theme: { type: String, enum: ['light', 'dark', 'system'], default: 'system' },
+      accentColor: {
+        type: String,
+        enum: ['neutral', 'teal', 'indigo', 'blue', 'rose', 'amber'],
+        default: 'teal',
+      },
       dateFormat: { type: String, default: 'DD/MM/YYYY' },
       numberFormat: { type: String, default: 'en-IN' },
       defaultSplitType: { type: String, default: 'equal' },
