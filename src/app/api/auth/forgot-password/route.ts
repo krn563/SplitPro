@@ -34,9 +34,20 @@ export async function POST(request: Request) {
       expiresAt: new Date(Date.now() + 60 * 60 * 1000), // 1 hour
     });
 
+    const originHeader = request.headers.get('origin');
+    const forwardedHost = request.headers.get('x-forwarded-host') || request.headers.get('host');
+    const forwardedProto = request.headers.get('x-forwarded-proto') || 'https';
+    const requestOrigin =
+      originHeader && /^https?:\/\//i.test(originHeader)
+        ? originHeader
+        : forwardedHost
+          ? `${forwardedProto}://${forwardedHost}`
+          : null;
+
     const appUrl =
+      requestOrigin ||
+      process.env.URL ||
       process.env.APP_URL ||
-      request.headers.get('origin') ||
       'http://localhost:3000';
     const resetUrl = `${appUrl.replace(/\/$/, '')}/reset-password?token=${rawToken}`;
 
